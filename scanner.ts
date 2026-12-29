@@ -17,13 +17,13 @@ export class LiveScanner{
  private sigCanvas=document.createElement("canvas");private frameCanvas=document.createElement("canvas");
  constructor(private opts:ScannerOptions){
   this.overlay=document.createElement("section");this.overlay.id="live-scanner";this.overlay.hidden=true;
-  this.overlay.setAttribute("role","dialog");this.overlay.setAttribute("aria-modal","true");this.overlay.setAttribute("aria-label","Live plant scanner");
-  this.overlay.innerHTML='<video id="scan-video" autoplay muted playsinline aria-label="Live rear camera"></video><div class="scan-shade"></div>'+
-   '<div class="scan-top"><button type="button" id="scan-close" aria-label="Close scanner">×</button><span>Plant scanner</span><div class="scan-top-state" id="scan-model"></div></div>'+
-   '<div id="scan-live"><div class="scan-target" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="scan-bottom">'+
-   '<div id="scan-result" aria-live="polite"><div id="scan-rank">Live camera</div><h2 id="scan-identification">Point at a plant</h2><p id="scan-guide">Allow camera access to begin.</p></div>'+
+  this.overlay.setAttribute("role","dialog");this.overlay.setAttribute("aria-modal","true");this.overlay.setAttribute("aria-label","Plant scanner");
+  this.overlay.innerHTML='<video id="scan-video" autoplay muted playsinline aria-label="Rear camera"></video><div class="scan-shade"></div>'+
+   '<div class="scan-top"><button type="button" id="scan-close" aria-label="Close scanner">×</button><span>Camera</span><div class="scan-top-state" id="scan-model" hidden></div></div>'+
+   '<div id="scan-live"><div class="scan-bottom">'+
+   '<div id="scan-result" aria-live="polite"><div id="scan-rank" hidden></div><h2 id="scan-identification">Analyzing...</h2><p id="scan-guide">Point at a plant.</p></div>'+
    '<ol id="scan-meter" aria-label="Taxonomic identification stages">'+ranks.map(r=>'<li data-status="pending"><span class="scan-meter-track"></span><span>'+r+'</span></li>').join("")+'</ol>'+
-   '<div class="scan-actions"><button type="button" id="scan-retry" hidden>Retry camera</button><button type="button" id="scan-capture" disabled aria-label="Capture identified species"><span></span></button></div><p id="scan-confidence">Waiting for camera</p></div></div>'+
+   '<div class="scan-actions"><button type="button" id="scan-retry" hidden>Retry camera</button><button type="button" id="scan-capture" disabled aria-label="Capture identified species"><span></span></button></div><p id="scan-confidence" hidden></p></div></div>'+
    '<div id="scan-review" hidden><div class="scan-review-picture"><img id="scan-review-image" alt="Captured plant"></div><div class="scan-review-content"><p class="scan-review-kicker">Review identification</p><h2 id="scan-review-name"></h2><p id="scan-review-common"></p><dl id="scan-review-taxonomy"></dl><p id="scan-review-source"></p><p>Confirm only if the plant matches. The seed and low-poly specimen will be added to your garden.</p><div class="scan-review-actions"><button type="button" id="scan-rescan">Rescan</button><button type="button" id="scan-confirm">Confirm &amp; unlock seed</button></div><p id="scan-review-error" role="alert"></p></div></div>';
   document.body.append(this.overlay);this.video=this.el("scan-video") as HTMLVideoElement;
   this.sigCanvas.width=this.sigCanvas.height=24;this.frameCanvas.width=this.frameCanvas.height=512;
@@ -47,7 +47,7 @@ export class LiveScanner{
   this.stopStream();this.clearReview();this.resetEvidence();const id=++this.session;
   if(!this.active){this.active=true;this.opts.onOpen()}
   this.overlay.hidden=false;this.el("scan-live").hidden=false;this.el("scan-review").hidden=true;
-  this.el("scan-retry").hidden=true;this.el("scan-model").textContent=this.opts.model()==="offline"?"Model unavailable":"Live";
+  this.el("scan-retry").hidden=true;this.el("scan-model").textContent=this.opts.model()==="offline"?"Model unavailable":"";
   this.guide("Opening rear camera…");this.el("scan-confidence").textContent="Waiting for camera permission";
   this.el("scan-close").focus({preventScroll:true});
   try{
@@ -61,7 +61,7 @@ export class LiveScanner{
    try{const caps=track?.getCapabilities() as MediaTrackCapabilities&{focusMode?:string[]};
     if(caps?.focusMode?.includes("continuous"))await track.applyConstraints({advanced:[{focusMode:"continuous"} as MediaTrackConstraintSet]});}catch{}
    this.guide(this.opts.model()==="offline"?"Identification model unavailable. Start the included recognition server.":"Fill the frame with leaves or flowers.");
-   this.el("scan-confidence").textContent=this.opts.model()==="offline"?"No identification model":"Analyzing live frames";
+   this.el("scan-confidence").textContent=this.opts.model()==="offline"?"No identification model":"Analyzing...";
    this.monitor=window.setInterval(()=>this.watchMotion(id),180);
    this.schedule(id,100);
   }catch(e){if(id===this.session&&this.active)this.cameraError(e instanceof DOMException&&e.name==="NotAllowedError"?"Camera permission denied. Allow camera access in device settings and retry.":e instanceof Error?e.message:"Unable to open camera.")}
@@ -116,21 +116,22 @@ export class LiveScanner{
    const next=this.tracker.push(result);this.evidence=next;
    this.lastFrame=next.canCapture?{blob,signature:current.sig,at:Date.now()}:null;
    this.renderEvidence();
+   if(next.canCapture)this.capture();
   }catch(e){if(id===this.session&&this.active&&!this.review){this.resetEvidence();this.guide(e instanceof Error?e.message:"Recognition unavailable. Keep the camera steady and retry.");}}
   finally{this.busy=false;this.abort=null;this.schedule(id,Math.max(450,900-(Date.now()-started)))}
  }
  private renderEvidence(){
   const e=this.evidence,deep=e?.deepest??-1;
-  this.el("scan-rank").textContent=deep>=0?ranks[deep]:"Live camera";
-  this.el("scan-identification").textContent=deep>=0?e!.labels[deep]!:"Point at a plant";
+  this.el("scan-rank").textContent=deep>=0?ranks[deep]:"";
+  this.el("scan-identification").textContent="Analyzing...";
   const items=this.el("scan-meter").querySelectorAll("li");items.forEach((li,i)=>{
    const name=e?.labels[i];li.dataset.status=name?"confirmed":"pending";li.title=name?String(name):ranks[i]+": not reliable yet";
    li.setAttribute("aria-label",ranks[i]+": "+(name||"not reliable yet"));
   });
   const capture=this.el("scan-capture") as HTMLButtonElement;capture.disabled=!e?.canCapture;capture.classList.toggle("identified",Boolean(e?.canCapture));
   if(e){this.el("scan-confidence").textContent=e.metric==="cosine"?"Model similarity "+e.score.toFixed(3)+" · "+(e.canCapture?"consistent species":"checking frame agreement"):"Recognition "+(e.canCapture?"consistent species":"checking frame agreement");
-   this.guide(e.canCapture?"Species consistent across frames. Capture to review.":deep>=4?"Try a close-up of a flower or a distinctive leaf.":deep>=0?"Hold steady and show more of the plant.":"Move closer, focus, or try another angle.");
-  }else this.el("scan-confidence").textContent="Waiting for consistent model evidence";
+   this.guide(e.canCapture?"Species identified.":deep>=4?"Try a close-up of a flower or a distinctive leaf.":deep>=0?"Hold steady and show more of the plant.":"Move closer, focus, or try another angle.");
+  }else this.el("scan-confidence").textContent="";
  }
  private capture(){
   if(!this.active||!this.evidence?.canCapture||!this.evidence.match||!this.lastFrame)return;

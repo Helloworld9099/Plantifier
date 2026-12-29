@@ -4,11 +4,14 @@ from os import environ
 from shutil import which
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=environ.get('CHROMIUM_EXECUTABLE') or which('chromium') or '/tmp/chromium',args=['--no-sandbox','--disable-webgl'])
- p=b.new_page(viewport={'width':390,'height':844},has_touch=True)
+ p=b.new_page(viewport={'width':844,'height':390},has_touch=True)
  p.on('pageerror',lambda e:print('error',e))
  p.goto(Path('dist/index.html').resolve().as_uri())
  p.set_default_timeout(6000)
- def tap(k):p.locator('[data-key="'+k+'"]').first.tap()
+ def tap(k):
+  if k.startswith("skip:") or k in ("cash","unlock","reset"):
+   if p.locator(".debug-settings").get_attribute("open") is None:p.locator(".debug-settings summary").click()
+  p.locator('[data-key="'+k+'"]').first.tap()
  def plot(i):
   canvas=p.locator("#garden-canvas")
   p.wait_for_function("(i)=>JSON.parse(document.querySelector('#garden-canvas').dataset.plotPositions||'[]').length>i",arg=i)
@@ -28,7 +31,7 @@ with sync_playwright() as pw:
  assert p.locator("#plots").count()==0
  assert "Growing conditions" not in p.inner_text("#panel")
  assert "Ready" not in p.inner_text("#panel")
- assert p.locator(".growth-label").inner_text().startswith("100%")
+ plot(0);assert p.locator(".growth-label").inner_text().startswith("100%")
  dex();assert "No discovered hybrids" in p.inner_text("#panel")
  tap("tab:Breed");plot(1);assert "Choose a mature plant" in p.locator("#toast").inner_text()
  plot(0);assert "second parent" in p.locator("#breed-picker").inner_text()
@@ -47,7 +50,8 @@ with sync_playwright() as pw:
  child2=p.locator(".breeding-status [data-key^='inspect:']").first.get_attribute("data-key").split(":")[1]
  tap("inspect:"+child2);assert "Generation 2" in p.inner_text("#panel")
  p.select_option("#sowplot","4");tap("sow:"+child2);tap("tab:Settings");tap("skip:1440")
- p.reload();dex();assert p.locator(".dex-card").count()==2
+ p.wait_for_function("""async id=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('pollen-garden',2);r.onsuccess=()=>ok(r.result);r.onerror=no});const state=await new Promise(ok=>{const r=db.transaction('saves').objectStore('saves').get('local');r.onsuccess=()=>ok(JSON.parse(r.result))});db.close();return !!state.plants[id]?.discovered}""",arg=child2)
+ p.reload();dex();p.locator(".dex-card").nth(1).wait_for();assert p.locator(".dex-card").count()==2
  assert p.locator(".dex-card").first.get_attribute("data-key")=="inspect:"+child2
  p.locator("#journal-search").fill("Gold");assert p.locator(".dex-card").count()==1
  tap("dex-tab:observed");assert "No observed plants" in p.inner_text("#panel")
@@ -68,7 +72,7 @@ with sync_playwright() as pw:
 
  # Separate synthetic-camera browser test. Fixture results exercise the same
  # live scanner, confidence and persistence code without real hardware.
- q=b.new_page(viewport={'width':390,'height':844},has_touch=True)
+ q=b.new_page(viewport={'width':844,'height':390},has_touch=True)
  q.add_init_script(script="""
  (()=>{
  let subject=0,requests=0,stream=null;window.__scanFixture={setSubject(v){subject=v},get requests(){return requests},get stopped(){return !!stream&&stream.getTracks().every(t=>t.readyState==='ended')}};
@@ -84,13 +88,12 @@ with sync_playwright() as pw:
  q.goto(Path('dist/index.html').resolve().as_uri());q.set_default_timeout(15000)
  q.locator('#garden-canvas').wait_for();q.wait_for_function("window.__scanFixture.requests>0");q.locator('#scan-launcher').tap()
  q.locator('#live-scanner').wait_for();assert q.locator('#scan-capture').is_disabled()
- q.wait_for_function("document.querySelector('#scan-capture').disabled===false")
- assert q.locator('#scan-meter li[data-status=confirmed]').count()==7
- assert q.locator('#scan-identification').inner_text()=='Helianthus annuus'
+ q.locator('#scan-review').wait_for()
+ assert q.locator('#scan-review-name').inner_text()=='Helianthus annuus'
+ assert q.evaluate('window.__scanFixture.stopped')
  q.evaluate('window.__scanFixture.setSubject(1)')
- q.wait_for_function("document.querySelector('#scan-capture').disabled===true")
- q.wait_for_function("document.querySelector('#scan-capture').disabled===false && document.querySelector('#scan-identification').textContent==='Quercus alba'")
- q.locator('#scan-capture').tap();q.locator('#scan-review').wait_for()
+ q.locator('#scan-rescan').tap()
+ q.locator('#scan-review').wait_for()
  assert q.locator('#scan-review-name').inner_text()=='Quercus alba'
  assert q.evaluate('window.__scanFixture.stopped')
  q.locator('#scan-confirm').tap();q.locator('#live-scanner').wait_for(state='hidden')

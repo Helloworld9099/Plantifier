@@ -23,12 +23,12 @@
         ><svg><use href="#leaf" /></svg>Pollen</strong
       ><span id="tier"></span>
       <div class="grow"></div>
-      <span id="weather"></span><b id="coins"></b
+      <span id="weather" hidden></span><span class="coin-balance"><svg class="coin-icon" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path fill="#754718" d="M5 1h6v1h2v2h1v8h-1v2h-3v1H5v-1H3v-2H2V4h1V2h2z"/><path fill="#e7a329" d="M5 2h6v1h2v9h-2v2H5v-1H3V4h2z"/><path fill="#ffdc68" d="M5 3h5v1h2v7h-2v1H5v-1H4V5h1z"/><path fill="#b97c19" d="M7 5h2v6H7z"/><path fill="#fff3a9" d="M5 4h3v1H5z"/></svg><b id="coins"></b></span
       ><button id="settings" aria-label="Settings" title="Settings">⚙</button>
     </header>
     <main>
       <section id="world">
-        <div id="top">
+        <div id="top" hidden>
           <small id="day"></small><button id="layout"></button>
         </div>
         <canvas
@@ -40,6 +40,7 @@
         </div>
       </section>
       <div id="breed-picker" hidden></div>
+      <aside id="plot-actions" hidden aria-label="Plant actions"></aside>
       <article id="panel"></article>
       <footer id="status"></footer>
     </main>

@@ -556,3 +556,64 @@ nav{grid-template-rows:minmax(0,1fr)}
 .nav-group{min-height:0}
 #scan-launcher{transform:translateY(-12px)}
 #scan-launcher:active{transform:translateY(-12px) scale(.96)}
+
+/* 3.3: landscape world, compact contextual controls and settings. */
+#top[hidden],#weather[hidden],#panel[hidden],#plot-actions[hidden],#scan-confidence[hidden],#scan-rank[hidden],#scan-model[hidden]{display:none!important}
+.coin-balance{display:inline-flex;align-items:center;gap:5px;color:var(--green);font-variant-numeric:tabular-nums}
+.coin-icon{width:25px;height:25px;margin:0;image-rendering:pixelated}
+#coins{background:none;border-radius:0;padding:0;font-size:17px}
+#tier{display:none}
+body[data-garden="true"]{height:100dvh;overflow:hidden;display:flex;flex-direction:column;padding-bottom:calc(62px + env(safe-area-inset-bottom,0px))}
+body[data-garden="true"] header{width:100%;max-width:none;padding:6px max(12px,env(safe-area-inset-left));gap:12px;flex:none;min-height:46px}
+body[data-garden="true"] header strong{font-size:23px}
+body[data-garden="true"] #settings{min-height:38px;padding:4px 12px}
+body[data-garden="true"] main{position:relative;flex:1;min-height:0;max-width:none;width:100%;margin:0;overflow:hidden}
+body[data-garden="true"] #world{position:absolute;inset:0;height:100%;width:100%;border-radius:0;background:#83a95f}
+body[data-garden="true"] #panel,body[data-garden="true"] #plot-actions{position:absolute;top:10px;bottom:52px;margin:0;overflow:auto;overscroll-behavior:contain;z-index:5;background:#fffdf5f5;border:1px solid #d6dfc8;border-radius:13px;padding:9px;scrollbar-width:thin;font-size:12px}
+body[data-garden="true"] #plot-actions{left:10px;width:clamp(108px,18vw,175px);bottom:auto;max-height:calc(100% - 62px)}
+body[data-garden="true"] #plot-actions .row{display:grid;gap:5px;margin:0}
+body[data-garden="true"] #plot-actions button{font-size:12px;padding:6px 9px;min-height:36px;width:100%}
+body[data-garden="true"] #plot-actions h2{font-size:18px}
+body[data-garden="true"] #panel{right:10px;width:clamp(145px,24vw,240px);bottom:10px}
+body[data-garden="true"] #panel h2{font-size:20px;line-height:1.05}
+body[data-garden="true"] #panel h3{font-size:13px;margin:12px 0 4px}
+body[data-garden="true"] #panel .line{font-size:11px;margin:5px 0;gap:6px;line-height:1.1}
+body[data-garden="true"] .growth-label{font-size:11px;margin-top:8px}
+body[data-garden="true"] #panel progress{height:6px}
+body[data-garden="true"] #zoom{right:auto;left:50%;transform:translateX(-50%);bottom:12px}
+body[data-garden="true"] #zoom button{min-height:34px;background:#fffdf5ef}
+.settings-page{max-width:640px;margin:auto}
+.settings-page h3{font-size:12px;letter-spacing:.04em;color:#527561;margin:18px 0 5px}
+.setting-row{display:flex;justify-content:space-between;align-items:center;min-height:52px;gap:12px;border-bottom:1px solid #e4e8d9}
+.setting-row button{min-height:38px;padding:7px 13px}
+.setting-row #model-status{max-width:58%;text-align:right;color:#586e5e;font-size:13px}
+.setting-switch[aria-checked="true"]{background:var(--green);color:white}
+.settings-page details{margin-top:8px}
+.settings-page summary{padding:10px 0}
+#scan-result{position:absolute;left:16px;right:16px;top:calc(56px + env(safe-area-inset-top,0px));text-align:center}
+#scan-result #scan-identification{font:800 20px Nunito,sans-serif;margin:0}
+#scan-result #scan-guide{font-size:13px;margin:4px 0 0;min-height:0}
+#scan-result{position:fixed;bottom:auto}
+.scan-bottom{padding-top:0}
+#scan-meter{margin:4px 0 8px}
+@media(orientation:landscape){
+ body[data-garden="true"] nav{height:56px;padding-block:3px}
+ body[data-garden="true"] #scan-launcher{width:58px;height:58px;min-height:58px;transform:translateY(-8px)}
+ body[data-garden="true"] #scan-launcher svg{width:28px;height:28px}
+ body[data-garden="true"] nav .nav-group button{font-size:13px;min-height:39px}
+}
+@media(orientation:portrait){
+ body[data-garden="true"] #plot-actions{width:105px}
+ body[data-garden="true"] #panel{width:138px;max-height:44%;top:auto;bottom:52px}
+}
+@media(orientation:landscape){
+ .settings-page{max-width:740px}
+ .settings-groups{display:grid;grid-template-columns:1fr 1fr;column-gap:26px}
+ .settings-page h2{margin:0 0 4px;font-size:22px}
+ .settings-page h3{margin:8px 0 1px}
+ .setting-row{min-height:39px}
+ .settings-groups .setting-row button{min-height:32px;padding:4px 11px}
+ body:has(.settings-page) header{padding-block:5px}
+ body:has(.settings-page) #panel{margin-top:4px;padding:12px 20px}
+}
+#toast{pointer-events:none}

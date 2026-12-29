@@ -1,3 +1,13 @@
+# Plantifier / Pollen 3.3 — Landscape and automatic scanner
+- Garden is one map with land beneath cloud banks, centered zoom, tap-to-select, left contextual actions and right growth/stat/gene details. Double-tap a mature harvestable bed uses the same guarded save transaction as the Harvest button. Active breeding parents remain locked.
+- Android requests sensorLandscape in the original MainActivity manifest. The package, existing native DEX, WebView origin and save schema are unchanged.
+- Settings use a short grouped-list design with advanced developer tools disclosed separately, following [Android settings organization](https://developer.android.com/develop/ui/views/components/settings/organize-your-settings) and [Material list guidelines](https://m3.material.io/components/lists/guidelines).
+- Scanner omits the center frame and verbose status; the model-driven guidance remains. The same stable species confidence gate automatically captures the verified frame, stops the camera, and opens review. Users still explicitly confirm before receiving a seed.
+- Build: `npm ci`, `npm test`, `npm run build`. Test `landscape-test.py`, `mobile.py`, `autosave-test.py`, and `scanner-auto-test.py` with Chromium.
+- APK: `BASE_APK=/path/to/Pollen-3.2-Garden.apk SIGNING_KEY=/path/to/existing.p12 SIGNING_PASS_FILE=/path/to/password APKSIGNER_JAR=/path/to/apksigner.jar bash pack-3.3.sh`. The script checks the original signing certificate and refuses an incompatible signed output. Never uninstall the previous version. A physical Android device is still necessary to verify native orientation, camera and save migration.
+
+---
+
 # Plantifier / Pollen 3.2 — Garden interface
 
 Android 3.2 retains the package ID, existing signing certificate, schema-3 atomic saves, offline clock, garden and genome data. The camera action is now centered in the fixed bottom navigation. The Android 35+ native activity applies status/navigation/cutout insets to the actual content container, not the WebView itself. Older Android releases retain their normal decor-fitting behavior.

@@ -27,6 +27,20 @@ export function landscape(s: Garden, selected: number, cols: number, picker?:Pic
       : s.paint === "Twilight"
         ? "#7fb4b1"
         : "#a5cb60";
+  // Continuous low-poly land beyond the purchased garden. Cloud groups
+  // sit above the terrain, leaving visible green gaps at every boundary.
+  box(0,-.55,0,W*3+60,.27,D*3+60,"#83a95f");
+  const distant=random(173);
+  for(let i=0;i<42;i++){
+    const side=i%4,along=(distant()-.5)*2;
+    const x=side<2?(side===0?-1:1)*(W+3+distant()*8):along*(W+11);
+    const z=side>=2?(side===2?-1:1)*(D+3+distant()*8):along*(D+11);
+    part("rock",["#729d53","#8bb467","#9cc275"][i%3],new V(x,-.2,z),1.4+distant()*2,.35+distant()*.7,1.2+distant()*2);
+    if(i%2===0){
+      const cx=x,cz=z,y=2.3+distant()*.8;
+      for(let j=0;j<5;j++)part("ball",j===0?"#e4eef5":"#f3f8ff",new V(cx+(j-2)*.85,y+Math.sin(j*1.6)*.25,cz+distant()*.5),1.25+distant()*.7,.55+distant()*.45,1+distant()*.65);
+    }
+  }
   box(0, -0.41, 0, W + 0.64, 0.29, D + 0.78, "#986032");
   box(0, -0.12, 0, W + 0.73, 0.18, D + 0.86, turf);
   for (let j = 0; j < 2; j++)
@@ -169,7 +183,7 @@ export function landscape(s: Garden, selected: number, cols: number, picker?:Pic
   });
   return { ground: finish(), points, W, D };
 }
-export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
+export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harvest:(i:number)=>void) {
   let renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true }),
     scene = new T.Scene(),
     cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 180),
@@ -187,7 +201,6 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
     W = 1,
     D = 1,
     focus = 0,
-    origin = new V(),
     start = 0,
     changed = -1;
   function resize() {
@@ -199,7 +212,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
       k =
         (preview
           ? Math.max(2.37, (comparison?3.25:1.8) / a)
-          : Math.max((W + 1.5) / a, D * 0.7 + 2.1)) / zoom;
+          : Math.max((W + 1.5) / (a*(document.body.dataset.garden==="true"?0.65:1)), D * 0.7 + 2.1)) / zoom;
     Object.assign(cam, { left: -k * a, right: k * a, top: k, bottom: -k });
     cam.position.set(0, 49, 61);
     cam.lookAt(0, 0, 0);
@@ -244,6 +257,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
   canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
     pointers.delete(e.pointerId);
   };
+  let lastTap=-1,lastTapAt=0;
   canvas.onpointerup = (e) => {
     pointers.delete(e.pointerId);
     if (moved > 6 || preview) return;
@@ -256,13 +270,15 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
       ),
       cam,
     );
-    let p = ray.ray.intersectPlane(new T.Plane(new V(0, 1, 0), -0.4), new V());
+    let p = ray.ray.intersectPlane(new T.Plane(new V(0, 1, 0), -(world.position.y+0.39)), new V());
     if (!p) return;
     world.worldToLocal(p);
     let i = pts.findIndex(
       (q) => Math.abs(q.x - p.x) < 1.06 && Math.abs(q.z - p.z) < 1.14,
     );
-    if (i >= 0) tap(i);
+    if(i>=0){const now=performance.now(),double=document.body.dataset.picking!=="true"&&lastTap===i&&now-lastTapAt<350;
+      lastTap=double?-1:i;lastTapAt=now;if(double)harvest(i);else tap(i);}
+    else lastTap=-1;
   };
   let keyboardPlot=0;
   canvas.onkeydown=e=>{if(preview)return;if(e.key==="Enter"||e.key===" "){e.preventDefault();tap(keyboardPlot)}else if(["ArrowRight","ArrowLeft","ArrowUp","ArrowDown"].includes(e.key)){e.preventDefault();keyboardPlot=Math.max(0,Math.min(pts.length-1,keyboardPlot+(e.key==="ArrowRight"||e.key==="ArrowDown"?1:-1)));tap(keyboardPlot)}};
@@ -273,11 +289,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
     if (t - last < (pointers.size ? 16 : 48)) return;
     last = t;
     world.rotation.y = comparison?0:angle;
-    origin
-      .copy(pts[focus] || new V())
-      .applyAxisAngle(new V(0, 1, 0), angle)
-      .multiplyScalar(-Math.min(1, Math.max(0, (zoom - 1) * 1.6)));
-    world.position.set(origin.x, -1.02, origin.z);
+    world.position.set(0, -1.02, 0);
     plants.forEach((p, i) => {
       p.rotation.y=comparison?angle:0;
       p.rotation.z = reduced ? 0 : 0.023 * Math.sin(i * 7 + t * 0.0016);

@@ -70,7 +70,7 @@ const names = (xs: string[]) => xs.map((x) => [x, x]);
 let s = fresh(),
   local = s,
   sel = 0,
-  compact = innerWidth <= 760,
+  compact = true,
   tab = "Garden",
   a = -1,
   b = -1,
@@ -79,6 +79,7 @@ let s = fresh(),
   timer = 0,
   ready = false,
   broken = false;
+let gardenSelected=false;
 let lastCommitted:string|undefined;
 let deferredFeedback=false, queuedToast="";
 let picking=false, pickerParents:number[] = [], dexTab:"hybrids"|"observed"="hybrids", journalPage=0, dexQuery={hybrids:"",observed:""}, observedDetail=-1, landFrame=0,
@@ -135,14 +136,21 @@ function choose(i:number){
   if(pickerParents.length===2){[a,b]=pickerParents;picking=false;}
   render();return;
  }
- sel=i;tab="Garden";inspect="";render();
+ sel=i;gardenSelected=true;tab="Garden";inspect="";render();
+}
+async function harvestPlot(i:number){
+ if(picking||tab!=="Garden"||!ready||locked||broken||visiting)return;
+ const x=s.plots[i];if(!x?.id||x.growth<1||isBreeding(s,x.id))return;
+ sel=i;gardenSelected=true;locked=true;beginFeedback();
+ try{await run("harvest");endFeedback(true)}catch(e){endFeedback(false);rollback();render();failure(e)}finally{locked=false}
 }
 let draw: ReturnType<typeof view> = () => {};
-try { draw = view(el("garden-canvas") as HTMLCanvasElement, choose); }
-catch { draw=softwareView(el("garden-canvas") as HTMLCanvasElement,choose); }
+try { draw = view(el("garden-canvas") as HTMLCanvasElement, choose,harvestPlot); }
+catch { draw=softwareView(el("garden-canvas") as HTMLCanvasElement,choose,harvestPlot); }
 function header() {
   el("tier").textContent = tier(s);
-  el("coins").textContent = String(s.coins);
+  el("coins").textContent = s.coins.toLocaleString("en-US");
+  el("coins").setAttribute("aria-label",s.coins+" coins");
   el("weather").textContent = season(s.time) + ", " + weather(s.time);
   el("day").textContent =
     (visiting ? "Visit" : net ? "Online" : "Day " + (days(s.time) + 1)) +
@@ -211,14 +219,13 @@ function parentSummary(p:Spec,i:number){
  '<p>'+esc([p.g.form.body,p.g.form.stem,p.g.form.leaf+' leaves',p.g.form.petal+' flowers',p.g.form.fruit+' fruit'].join(' · '))+'</p>'+
  '<small>'+esc(p.g.effects.join(' · ')||'No mutations')+'</small>';
 }
-function garden(){
+function gardenActions(){
  const x=s.plots[sel],p=s.plants[x.id],busy=p&&isBreeding(s,p.id);
- let left="<small>Plot "+(sel+1)+"</small>";
+ let left="";
  if(p){
   const percent=Math.max(1,Math.round(x.growth*100)),k=stage(x);
   const phase=k===4?(p.g.organs.fruit.some(o=>o.shape!=="none")?"Fruiting":p.g.organs.flower.some(o=>o.shape!=="none")?"Flowering":"Mature"):["Seed","Sprout","Young","Mature"][k];
-  left+="<h2>"+esc(p.name)+"</h2><div class='growth-label'><b>"+percent+"%</b><span>"+phase+"</span></div><progress aria-label='Growth' value='"+percent+"' max='100'></progress>"+
-   (busy?"<p class='breeding-lock'>Breeding in progress</p>":"")+
+  left=(busy?"<p class='breeding-lock'>Breeding in progress</p>":"")+
    row(!busy&&x.growth>=1?btn("harvest","Harvest",true):!busy&&x.growth<1?btn("water","Water",true):"",!busy&&stage(x)>=3?btn("parent","Breed"):"",
     !busy&&stage(x)>=3&&p.generation&&p.discovered?btn("inspect:"+p.id,"Name hybrid"):"",
     !busy&&stage(x)>=3?btn("propagate","Propagate (2)"):"",btn("inspect:"+p.id,p.discovered?"Genetics":"Seed details"),
@@ -226,6 +233,18 @@ function garden(){
  }else left+="<h2>Plant a seed</h2>"+(s.seeds.length?drop("seedbag","Choose seed",s.seeds.map(k=>[k,s.plants[k].discovered?s.plants[k].name:"Unrevealed hybrid seed"]),s.seeds.at(-1)):"")+row(s.seeds.length?btn("plant","Plant seed",true):"",btn("buy:0","Free sunflower"));
  const produce=s.batches.length?'<details class="produce"><summary>Sell harvested produce</summary>'+s.batches.map((batch,i)=>{const plant=s.plants[batch.id],price=unit(s,plant,batch.q)*batch.n;return line(esc(plant.name)+' × '+batch.n,btn('sell:'+i,'Sell · '+price.toLocaleString('en-US'),true))}).join('')+'</details>':"";
  return left+produce;
+}
+function garden(){
+ const x=s.plots[sel],p=s.plants[x.id];
+ if(!p)return "<h2>Empty plot</h2><p>Choose a seed from the left.</p>";
+ const k=stage(x),percent=Math.max(1,Math.round(x.growth*100));
+ const g=p.g,phase=k===4?(g.organs.fruit.some(o=>o.shape!=="none")?"Fruiting":g.organs.flower.some(o=>o.shape!=="none")?"Flowering":"Mature"):["Seed","Sprout","Young","Mature"][k];
+ const readable=(key:string)=>key.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/^./,c=>c.toUpperCase());
+ return "<small>Plot "+(sel+1)+"</small><h2>"+esc(p.name)+"</h2><div class='growth-label'><b>"+percent+"%</b><span>"+phase+"</span></div><progress aria-label='Growth' value='"+percent+"' max='100'></progress>"+
+ (isBreeding(s,p.id)?"<p class='breeding-lock'>Breeding in progress</p>":"")+
+ (p.discovered?"<h3>Stats</h3>"+Object.entries(g.values).map(([key,value])=>line(esc(readable(key)),esc(Number(value.toFixed(2))))).join("")+
+ "<h3>Genes</h3>"+Object.entries(g.pairs).map(([key,alleles])=>line(esc(readable(key)),esc(alleles.join(" · ")))).join("")+
+ (g.effects.length?line("Mutations",esc(g.effects.join(", "))):""):"<p>Traits revealed at maturity.</p>");
 }
 function breedingPanel(){
  const jobs=s.breedingJobs.map(j=>{
@@ -301,36 +320,13 @@ async function prepareModel(){
  finally{modelPreparing=false;el("model-status")?.replaceChildren(modelStatus);}
 }
 window.addEventListener("online",()=>void prepareModel());
-function settings() {
-  return grid(
-    "<h2>Garden settings</h2><p id=\"model-status\">"+esc(nativeAndroid?modelStatus:"Scanner model managed by server")+"</p>" +
-      row(
-        btn("sound", s.sound ? "Sound on" : "Sound off"),
-        btn("export", "Export local save"),
-        btn("import", "Import"),
-      ) +
-      "<p>Garden autosaves after each action. No account or internet needed. Growth and breeding use the saved clock, up to one simulated year per return. Exports include private observation photos.</p><p>Taxonomy: <a href=\"https://doi.org/10.48580/d477p\" target=\"_blank\" rel=\"noopener noreferrer\">GBIF Backbone Taxonomy</a> (GBIF Secretariat, <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener noreferrer\">CC BY 4.0</a>; filtered family classifications).</p>",
-    net
-      ? "<p>Return to your local profile to use test tools.</p>"
-      : "<h2>Test tools · local only</h2>" +
-          row(
-            btn("skip:60", "+1 hour"),
-            btn("skip:1440", "+1 day"),
-            btn("cash", "+500 coins"),
-            btn("unlock", "All seeds"),
-            btn("reset", "Reset"),
-          ) +
-          drop(
-            "rate",
-            "Time speed",
-            [
-              [1, "1×"],
-              [10, "10×"],
-              [60, "60×"],
-            ],
-            s.rate,
-          )
-  );
+function settings(){
+ const setting=(label:string,control:string)=>'<div class="setting-row"><span>'+label+'</span>'+control+'</div>';
+ return '<section class="settings-page"><h2>Settings</h2><div class="settings-groups"><section><h3>Game</h3>'+setting("Sound",'<button role="switch" aria-label="Sound" aria-checked="'+s.sound+'" data-key="sound" class="setting-switch">'+(s.sound?"On":"Off")+'</button>')+
+ '</section><section><h3>Scanner</h3>'+setting("Model",'<span id="model-status">'+esc(nativeAndroid?modelStatus:"Server model")+'</span>')+
+ '</section><section><h3>Save data</h3>'+setting("Export backup",btn("export","Export"))+setting("Restore backup",btn("import","Import"))+
+ '</section><section><h3>About</h3><details><summary>Credits & licensing</summary><p><a href="https://doi.org/10.48580/d477p" target="_blank" rel="noopener noreferrer">GBIF Backbone Taxonomy</a> · CC BY 4.0</p></details></section></div>'+
+ (!net?'<details class="debug-settings"><summary>Developer tools</summary>'+row(btn("skip:60","+1 hour"),btn("skip:1440","+1 day"),btn("cash","+500 coins"),btn("unlock","All seeds"))+drop("rate","Time speed",[[1,"1×"],[10,"10×"],[60,"60×"]],s.rate)+setting("Reset garden",btn("reset","Reset"))+'</details>':'')+'</section>';
 }
 function observedInfo(){
  const r=s.records[observedDetail];if(!r)return library();
@@ -343,6 +339,9 @@ function observedInfo(){
 function render(anim=-1){
  header();
  document.body.dataset.picking=String(picking);
+ const gardenScreen=tab==="Garden"&&!picking&&!visiting;
+ document.body.dataset.garden=String(gardenScreen);
+ document.body.dataset.selected=String(gardenScreen&&gardenSelected);
  el("scan-launcher").setAttribute("aria-pressed", String(scanner.isOpen));
  el("layout").hidden=tab==="Details"||tab==="Breed"&&!picking;
  const navButton=(t:string)=>'<button data-key="tab:'+t+'" class="'+(t===tab||t==="Plant-o-pedia"&&(tab==="ObservedDetails"||tab==="Details")?"nav-active":"")+'">'+t+'</button>';
@@ -356,6 +355,9 @@ function render(anim=-1){
  let previousBag=el("seedbag")&&val("seedbag");
  const previousSearch=document.activeElement?.id==="journal-search";
  const panel=el("panel");
+ const actions=el("plot-actions");actions.hidden=!gardenScreen||!gardenSelected;
+ actions.innerHTML=actions.hidden?"":gardenActions();
+ panel.hidden=gardenScreen&&!gardenSelected;
  panel.innerHTML=visiting?"<h2>Visiting a garden</h2>"+btn("refresh","Return to my garden"):
  tab==="Details"?family(s.plants[inspect])+btn("back","Back to garden"):
  ({Garden:garden,Breed:breedingPanel,"Plant-o-pedia":library,ObservedDetails:observedInfo,Market:market,Settings:settings} as Record<string,()=>string>)[tab]();
@@ -364,7 +366,7 @@ function render(anim=-1){
  thumbnails();
  const showWorld=picking||tab==="Garden"||tab==="Details"||tab==="Breed"&&a>=0&&b>=0;
  el("world").hidden=!showWorld;
- if(showWorld)draw(s,sel,Math.min(s.plots.length,Math.max(compact?5:10,Math.ceil(Math.sqrt(s.plots.length)*(compact?.85:1.15)))),anim,
+ if(showWorld)draw(s,gardenScreen&&!gardenSelected?-1:sel,Math.min(s.plots.length,Math.max(5,Math.ceil(Math.sqrt(s.plots.length)*1.45))),anim,
  !picking&&tab==="Breed"&&a>=0&&b>=0&&s.plots[a]?.id&&s.plots[b]?.id?[s.plots[a].id,s.plots[b].id]:tab==="Details"&&inspect&&s.plants[inspect]?.discovered?inspect:"",
  picking?{selected:pickerParents,eligible:s.plots.map((_,i)=>eligible(i))}:undefined);
 }
@@ -539,7 +541,7 @@ async function run(key: string) {
       let free=Number(val("sowplot"))
       if(!Number.isInteger(free)||!s.plots[free]||s.plots[free].id)throw Error("Choose an empty plot")
       if(net)await online("act",{args:["plant",free,arg,0]});else act(s,"plant",free,arg)
-      sel=free;anim=free;inspect="";tab="Garden";window.scrollTo(0,0);break
+      sel=free;gardenSelected=true;anim=free;inspect="";tab="Garden";window.scrollTo(0,0);break
     }
     case "inspect":
       inspect = arg;
@@ -570,6 +572,7 @@ async function run(key: string) {
       if (!net && confirm("Erase your local garden and photos?")) {
         local = s = fresh();
         sel = 0;
+        gardenSelected=false;
         inspect = "";
         tab = "Garden";
         broken = false;

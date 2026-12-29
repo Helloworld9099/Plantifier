@@ -9,7 +9,7 @@ from shutil import which
 HTML=Path(environ.get("APP_HTML","dist/index.html")).resolve().as_uri()
 with sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=environ.get("CHROMIUM_EXECUTABLE") or which("chromium") or "/tmp/chromium",args=["--no-sandbox","--disable-webgl"])
-    ctx=browser.new_context(viewport={"width":390,"height":844},has_touch=True)
+    ctx=browser.new_context(viewport={"width":844,"height":390},has_touch=True)
     p=ctx.new_page();p.goto(HTML);p.set_default_timeout(12000)
     def tap(k):p.locator('[data-key="'+k+'"]').first.tap()
     p.wait_for_function("document.querySelector('#day').textContent.includes('10 plots')")
