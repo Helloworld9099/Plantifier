@@ -79,6 +79,8 @@ let s = fresh(),
   timer = 0,
   ready = false,
   broken = false;
+let lastCommitted:string|undefined;
+let deferredFeedback=false, queuedToast="";
 let journalPage=0, journalQuery="",
   token = "",
   net: any = null,
@@ -93,6 +95,7 @@ const tabs = [
   "Market",
 ];
 function toast(t: string) {
+  if(deferredFeedback){queuedToast=t;return;}
   el("toast").textContent = t;
   clearTimeout(timer);
   timer = window.setTimeout(() => (el("toast").textContent = ""), 3800);
@@ -140,8 +143,8 @@ function header() {
   el("status").textContent = net
     ? "Online · " + net.name
     : broken
-      ? "Local save unavailable · export before closing"
-      : "Local garden · drag to rotate · pinch to zoom";
+      ? "Local save unavailable · reopen or restore a backup"
+      : "Saved on this device · drag to rotate · pinch to zoom";
 }
 
 function plantChoice(p:Spec){
@@ -343,7 +346,7 @@ function settings() {
         btn("export", "Export local save"),
         btn("import", "Import"),
       ) +
-      "<p>Exports include private observation photos. Local growth uses elapsed time, up to one year per return.</p><p>Taxonomy: <a href=\"https://doi.org/10.48580/d477p\" target=\"_blank\" rel=\"noopener noreferrer\">GBIF Backbone Taxonomy</a> (GBIF Secretariat, <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener noreferrer\">CC BY 4.0</a>; filtered family classifications).</p>",
+      "<p>Garden autosaves after each action. No account or internet needed. Growth and breeding use the saved clock, up to one simulated year per return. Exports include private observation photos.</p><p>Taxonomy: <a href=\"https://doi.org/10.48580/d477p\" target=\"_blank\" rel=\"noopener noreferrer\">GBIF Backbone Taxonomy</a> (GBIF Secretariat, <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener noreferrer\">CC BY 4.0</a>; filtered family classifications).</p>",
     net
       ? "<p>Return to your local profile to use test tools.</p>"
       : "<h2>Test tools · local only</h2>" +
@@ -429,22 +432,33 @@ function render(anim = -1) {
     tab==="Breed"&&matureOptions().length?[s.plots[a].id,s.plots[b].id]:tab==="Details"&&inspect&&s.plants[inspect]?.discovered?inspect:"",
   );
 }
-async function persist() {
-  if (!net && !broken)
-    try {
-      await save(s);
-    } catch {
-      broken = true;
-      toast("Save failed. Export a backup.");
-      header();
-    }
+/** Commit before acknowledging an action. A failed write must never leave
+ * an uncommitted reward/spend visible as if it were saved. */
+async function persist(){
+  if(net)return;
+  if(broken)throw Error("Local save unavailable. Reopen the app or restore a backup.");
+  try{lastCommitted=await save(s);}
+  catch(e){broken=true;rollback();throw Error("Could not save. Your last committed garden is safe. Reopen the app.");}
 }
+function rollback(){
+  if(net||lastCommitted===undefined)return;
+  local=s=decode(lastCommitted);
+  sel=Math.min(sel,s.plots.length-1);
+  if(tab==="Details"&&!s.plants[inspect]){tab="Garden";inspect=""}
+}
+function beginFeedback(){deferredFeedback=true;queuedToast=""}
+function endFeedback(success:boolean){
+  deferredFeedback=false;
+  const message=queuedToast;queuedToast="";
+  if(success&&message)toast(message);
+}
+const safeWhenBroken=new Set(["tab","plot","back","inspect","journal-prev","journal-next","land-preset","export","import","reset"]);
 const nativeAndroid=(window as any).PollenAndroid
 const pending=new Map<string,(r:any)=>void>();let seq=0
 ;(window as any).pollenReply=(id:string,r:any)=>{pending.get(id)?.(r);pending.delete(id)}
 ;(window as any).pollenProgress=(msg:string)=>{if(scanner.isOpen)scanner.progress(msg);else{clearTimeout(timer);el("toast").textContent=msg}}
 ;(window as any).pollenBack=()=>{if(scanner.isOpen){scanner.close();return}tab="Garden";inspect="";render()}
-;(window as any).pollenScannerBackground=()=>{if(scanner.isOpen)scanner.close()}
+;(window as any).pollenScannerBackground=()=>{if(scanner.isOpen)scanner.close();void checkpoint(false)}
 async function request(path: string, body: BodyInit, signal?:AbortSignal) {
  if(nativeAndroid){
  const payload=typeof body==="string"?body:await new Promise<string>((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(",")[1]);reader.onerror=no;reader.readAsDataURL(body as Blob)})
@@ -485,14 +499,23 @@ const scanner=new LiveScanner({
  },
  confirm:async(capture:ScannerCapture)=>{
   if(net||visiting)throw Error("Return to your local garden first.");
-  const m=capture.match;
-  const photo=await processPhoto(new File([capture.blob],"live-scan.jpg",{type:"image/jpeg"}));
-  const kind=catalogTemplate(m.species,m.family);
-  sync(s);
-  const result=observe(s,m.species,photo.photo,capture.provider,m.family,kind,palette(kind,photo.swatches),photo.shape,{common:m.common,taxonomy:capture.lineage});
-  const record=s.records.find(r=>canonicalTaxon(r.name)===canonicalTaxon(m.species));
-  if(record?.line){inspect=record.line;tab="Details";window.scrollTo(0,0)}
-  render();await persist();toast(result);ping();
+  if(broken)throw Error("Local save unavailable. Reopen the app first.");
+  if(locked)throw Error("Another garden action is saving. Try again.");
+  locked=true;
+  let committed=false;
+  try{
+   const m=capture.match;
+   const photo=await processPhoto(new File([capture.blob],"live-scan.jpg",{type:"image/jpeg"}));
+   const kind=catalogTemplate(m.species,m.family);
+   sync(s);
+   const result=observe(s,m.species,photo.photo,capture.provider,m.family,kind,palette(kind,photo.swatches),photo.shape,{common:m.common,taxonomy:capture.lineage});
+   const record=s.records.find(r=>canonicalTaxon(r.name)===canonicalTaxon(m.species));
+   await persist();committed=true;
+   if(record?.line){inspect=record.line;tab="Details";window.scrollTo(0,0)}
+   render();toast(result);ping();
+  }catch(e){if(!committed)rollback();header();throw e}
+  finally{locked=false}
+
  }
 });
 async function online(op: string, params: any = {}) {
@@ -529,13 +552,16 @@ async function run(key: string) {
   let [k, arg] = key.split(":"),
     n = Number(arg),
     anim = -1;
+  let showPickup=false;
   if (visiting && k !== "refresh") throw Error("Return to your garden first");
-  if (!net) sync(s);
+  if(!net&&broken&&!safeWhenBroken.has(k))throw Error("Local save unavailable. Reopen or restore a backup.");
+  if(!net&&!broken&&!safeWhenBroken.has(k))sync(s);
   switch (k) {
     case "plot":
       choose(n);
       return;
     case "scan":
+      if(!net)await persist();
       if(net)throw Error("Return to your local garden to scan a plant.");
       // Do not hold the garden action lock across camera permission or inference.
       void scanner.start();
@@ -709,21 +735,12 @@ async function run(key: string) {
       else if (k === "buy" || k === "line" || k==="reseed")
         toast("Seed added to your seed box");
       if (["plant", "harvest", "decorate"].includes(k)) anim = sel;
-      if (
-        k === "harvest" &&
-        !matchMedia("(prefers-reduced-motion: reduce)").matches
-      ) {
-        let o = document.createElement("b");
-        o.className = "pickup";
-        o.textContent = "Harvest collected";
-        el("world").append(o);
-        setTimeout(() => o.remove(), 1400);
-      }
+      showPickup=k==="harvest"&&!matchMedia("(prefers-reduced-motion: reduce)").matches;
     }
   }
-  ping();
-  render(anim);
-  await persist();
+  if(!net&&!broken&&(!safeWhenBroken.has(k)||k==="reset"))await persist();
+  ping();render(anim);
+  if(showPickup){const o=document.createElement("b");o.className="pickup";o.textContent="Harvest collected";el("world").append(o);setTimeout(()=>o.remove(),1400)}
 }
 function failure(e: any) {
   toast(e.message || "Action failed");
@@ -732,14 +749,12 @@ document.addEventListener("click", async (e) => {
   if((e.target as HTMLElement).closest("#live-scanner"))return;
   let key = (e.target as HTMLElement).closest("button")?.dataset.key;
   if (!key || locked || !ready) return;
-  locked = true;
-  try {
-    await run(key);
-  } catch (e) {
-    failure(e);
-  } finally {
-    locked = false;
-  }
+  locked=true;beginFeedback();
+  try{
+    await run(key);endFeedback(true);
+  }catch(e){
+    endFeedback(false);rollback();render();failure(e);
+  }finally{locked=false}
 });
 el("settings").dataset.key = "tab:Settings";
 el("layout").onclick = () => {
@@ -752,8 +767,10 @@ document.addEventListener("input", (e) => {
 document.addEventListener("change", async (e) => {
   let node = e.target as HTMLInputElement,
     v = node.value;
-  if (locked || visiting) return;
-  try {
+  if(locked||visiting||!ready)return;
+  locked=true;beginFeedback();
+  try{
+    if(broken&&!["import","journal-search","A","B","locus"].includes(node.id))throw Error("Local save unavailable. Reopen or restore a backup.");
     switch (node.id) {
       case "A":
         a = +v;
@@ -794,48 +811,48 @@ document.addEventListener("change", async (e) => {
       default:
         return;
     }
+    if(!net&&!broken&&["rate","import"].includes(node.id))await persist();
     render();
-    await persist();
-  } catch (e) {
-    failure(e);
-  }
+  }catch(e){endFeedback(false);rollback();render();failure(e)}
+  finally{endFeedback(true);locked=false}
 });
-async function init() {
-  try {
-    let restored = await load();
-    if (restored) local = s = restored;
+async function init(){
+  try{
+    const restored=await load();
+    if(restored){local=s=restored;lastCommitted=JSON.stringify(restored)}
     sync(s);
-  } catch {
-    broken = true;
-    toast("Cannot load save. Export or reset to start fresh.");
+    // Migration and elapsed rewards are durable before input is enabled.
+    await persist();
+  }catch(e){
+    broken=true;rollback();toast("Cannot open or save garden. Reopen or restore a backup. Existing files were not reset.");
   }
-  ready = true;
-  render();
-  await persist();
-  if(nativeAndroid){mode="world"}else if (location.protocol !== "file:") {
-    if ("serviceWorker" in navigator && !import.meta.env.DEV)
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
-    try {
-      const config = await (await fetch("/api/mode")).json();
-      mode = config.mode;
-    } catch {}
+  ready=true;render();
+  if(nativeAndroid){mode="world"}else if(location.protocol!=="file:"){
+    if("serviceWorker" in navigator&&!import.meta.env.DEV)navigator.serviceWorker.register("./sw.js").catch(()=>{});
+    try{const config=await(await fetch("/api/mode")).json();mode=config.mode}catch{}
   }
 }
 void init();
-setInterval(() => {
-  if (!ready || locked || visiting || scanner.isOpen) return;
-  let before = s.plots.map(stage);
-  sync(s);
-  void persist();
-  if (document.activeElement?.matches("input,select,textarea")||document.querySelector("details[open]")) return;
-  let changed = s.plots.findIndex((b, i) => stage(b) !== before[i]);
-  if (changed >= 0 || tab === "Garden" || tab === "Breed") render(changed);
-  else header();
-}, 15000);
-document.addEventListener("visibilitychange", () => {
-  if (ready && !net) {
+/** Ticks, foreground resumes and background snapshots are serialized with
+ * player actions. A forced close can lose only an unacknowledged operation;
+ * elapsed time is always reconstructed from the last committed timestamp. */
+async function checkpoint(refresh:boolean){
+  if(!ready||locked||net||visiting||broken)return;
+  locked=true;
+  try{
+    const before=s.plots.map(stage);
+    const oldStamp=s.stamp;
     sync(s);
-    void persist();
-    if (!document.hidden&&!nativeAndroid&&!scanner.isOpen) render();
-  }
-});
+    if(s.stamp!==oldStamp)await persist();
+    if(refresh&&!document.hidden&&!scanner.isOpen){
+      const changed=s.plots.findIndex((b,i)=>stage(b)!==before[i]);
+      if(!document.activeElement?.matches("input,select,textarea")&&!document.querySelector("details[open]"))render(changed);
+      else header();
+    }
+  }catch(e){rollback();if(!document.hidden&&!scanner.isOpen)render();failure(e)}
+  finally{locked=false}
+}
+setInterval(()=>{if(!document.hidden&&!scanner.isOpen)void checkpoint(true)},15000);
+document.addEventListener("visibilitychange",()=>void checkpoint(!document.hidden));
+window.addEventListener("pageshow",()=>void checkpoint(true));
+window.addEventListener("pagehide",()=>void checkpoint(false));

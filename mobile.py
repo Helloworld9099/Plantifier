@@ -12,7 +12,7 @@ with sync_playwright() as pw:
  tap("tab:Lines");assert "Hybrid encyclopedia · 0" in p.inner_text("#panel")
  tap("tab:Breed");assert p.locator(".parent-slots section").count()==2
  assert "Primary" not in p.inner_text("#panel") or p.locator(".punnett").count()==1
- tap("cross");assert "In progress" in p.inner_text("#panel")
+ tap("cross");p.locator(".breeding-job").first.wait_for();assert "In progress" in p.inner_text("#panel")
  assert p.locator('[data-key="cross"]').is_disabled()
  p.reload();tap("tab:Breed");assert "In progress" in p.inner_text("#panel")
  tap("tab:Settings");tap("skip:60");tap("tab:Breed");assert "Ready seeds · 1" in p.inner_text("#panel")
@@ -40,8 +40,8 @@ with sync_playwright() as pw:
  assert p.locator('#land-custom-buy').is_disabled()
  tap('land-preset:1');assert p.locator('#land-amount').inner_text()=='1'
  assert p.locator('#plots button').count()==10
- tap('land:custom');assert p.locator('#plots button').count()==11
- slider.fill('2');tap('land:custom');assert p.locator('#plots button').count()==13
+ tap('land:custom');p.locator('#plots button').nth(10).wait_for();assert p.locator('#plots button').count()==11
+ slider.fill('2');tap('land:custom');p.locator('#plots button').nth(12).wait_for();assert p.locator('#plots button').count()==13
  p.reload();p.locator('#plots button').nth(12).wait_for()
  assert p.locator('#plots button').count()==13
  print('PASS breeding, journal, simplified navigation, slider, land buys and persistence')

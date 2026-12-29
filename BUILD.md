@@ -1,3 +1,24 @@
+# Plantifier / Pollen 3.1 — Local autosave
+
+3.1 is a focused persistence update to 3.0. Android saves the complete schema-3 garden to an app-private AtomicFile (`garden-autosave.json`). The JavaScript bridge synchronously writes UTF-8, fsyncs, atomically replaces the file, and verifies the committed bytes before acknowledging success. Existing IndexedDB data is migrated once on launch; once a native save exists, it is authoritative. A failed or corrupt save is not replaced automatically by an empty or stale garden. Browser-only builds use strict-durability IndexedDB transactions where available.
+
+Actions, scanner confirmations, clock advancement and lifecycle checkpoints are serialized. Inventory, coins, breeding jobs, reserved offspring IDs, growth, observations and timestamp are saved together. The UI acknowledges successful mutations only after the checkpoint completes; write failure rolls back the in-memory garden and blocks new mutations until reopen/explicit restore. Offline progress uses elapsed device time, with the existing one simulated-year cap and a nondecreasing timestamp to avoid replay on clock reversal. No account or connectivity is needed for persistence or growth.
+
+**Rebuild 3.1 Android:** use the authorized 3.0 APK, Java, Python, Node, apktool 2.9+ and apksigner, with the previous signing key. The patch adds only the local bridge methods to the existing DEX; the model, camera code, resource files, package ID and app-private storage remain unchanged.
+
+```sh
+BASE_APK=/path/to/Pollen-3.0-Genomes.apk \
+APK_OUT=/path/to/Pollen-3.1-Autosave.apk \
+APKTOOL_JAR=/path/to/apktool.jar \
+APKSIGNER_JAR=/path/to/apksigner.jar \
+SIGNING_KEY=/path/to/signing.p12 \
+SIGNING_PASS_FILE=/path/to/pass bash pack.sh
+```
+
+Run `npm test`, `npm run build` and `CHROMIUM_EXECUTABLE=/path/to/chromium python3 autosave-test.py`. The crash regression uses a browser fixture of the synchronous bridge; native AtomicFile runtime and force-stop behavior require physical Android validation.
+
+---
+
 # Plantifier / Pollen 3.0 — Genome breeding
 
 ## Build and test

@@ -268,3 +268,49 @@ test("real catalog family map contains all known families and missing ranks rema
  for(const row of rows){const [species,family=""]=row.split("\t");if(!family)continue;assert.equal(lineageFor({species,family,score:.9})[0],"Plantae",family)}
  assert.equal(lineageFor({species:"Unknownus example",family:"Unmappedfamily",score:.99})[0],null)
 })
+
+test("offline autosave resumes from a single saved clock: costs, rewards, and reserved ID are atomic",()=>{
+ const original=fresh(100000);
+ const parentA=original.plots[0].id,parentB=original.plots[9].id;
+ act(original,"cross",0,"",9);
+ const job=original.breedingJobs[0],coins=original.coins,baseSeeds=original.seeds.length,baseCount=original.counts[1];
+ const saved=JSON.stringify(original);
+ const returnAt=original.stamp+Math.ceil((job.readyAt-original.time+2)*60000);
+ // A close before committing elapsed growth recomputes the exact same seed,
+ // never appends the completion to a separately persisted inventory.
+ const a=decode(saved),b=decode(saved);
+ sync(a,returnAt);sync(b,returnAt);
+ assert.deepEqual(a,b);
+ assert.equal(a.plants[job.id].parents[0],parentA);
+ assert.equal(a.plants[job.id].parents[1],parentB);
+ assert.equal(a.coins,coins);assert.equal(a.seeds.length,baseSeeds+1);
+ assert.equal(a.counts[1],baseCount+1);assert.equal(a.breedingJobs.length,0);
+ const durablyRestored=decode(JSON.stringify(a));sync(durablyRestored,returnAt);sync(durablyRestored,returnAt-60000);
+ assert.deepEqual(durablyRestored,a);
+ sync(durablyRestored,returnAt+60000);
+ assert.equal(durablyRestored.seeds.filter(v=>v===job.id).length,1);
+ assert.equal(durablyRestored.counts[1],baseCount+1);
+});
+test("offline plant growth survives repeated reloads and grants hybrid discovery once",()=>{
+ const s=fresh(100000);
+ act(s,"cross",0,"",9);
+ const job=s.breedingJobs[0];
+ sync(s,s.stamp+60*60000);
+ const free=s.plots.findIndex(p=>!p.id);
+ act(s,"plant",free,job.id);
+ const checkpoint=JSON.stringify(s),future=s.stamp+24*60*60000;
+ let a=decode(checkpoint);sync(a,future);
+ assert.ok(a.plots[free].growth>=.78);
+ assert.ok(a.plants[job.id].discovered);
+ const points=a.points;
+ a=decode(JSON.stringify(a));sync(a,future);sync(a,future+10*60000);
+ assert.equal(a.points,points);assert.ok(!a.seeds.includes(job.id));
+ assert.equal(a.plots[free].id,job.id);
+});
+test("clock rollback cannot replay elapsed time or rewind saved timestamps",()=>{
+ const s=fresh(100000);sync(s,160000);const time=s.time;
+ sync(s,110000);sync(s,160000);
+ assert.equal(s.stamp,160000);assert.equal(s.time,time);
+ sync(s,220000);assert.equal(s.time,time+1);
+ assert.throws(()=>sync(s,NaN));
+});

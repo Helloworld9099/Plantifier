@@ -1,4 +1,4 @@
-const id = "pollen-v3.0-genomes";
+const id = "pollen-v3.1-autosave";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches

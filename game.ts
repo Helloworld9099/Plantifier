@@ -316,6 +316,8 @@ export function tick(s: Garden, minutes: number) {
   finishBreeding(s);
 }
 export function sync(s: Garden, stamp = Date.now()) {
+  if(!Number.isFinite(stamp)||stamp<0)throw Error("Invalid device clock");
+  // Never rewind the persisted wall-clock high-water mark.
   if (stamp > s.stamp) {
     tick(s, ((stamp - s.stamp) / 60000) * s.rate);
     s.stamp = stamp;

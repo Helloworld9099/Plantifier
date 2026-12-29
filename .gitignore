@@ -26,3 +26,6 @@ unsigned-scanner.apk
 *.idsig
 
 unsigned-genomes.apk
+
+unsigned-autosave.apk
+autosave.dex

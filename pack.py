@@ -16,6 +16,7 @@ parser.add_argument('--label',default='Bloom5')
 parser.add_argument('--old-version',default='2.7')
 parser.add_argument('--version',default='2.8')
 parser.add_argument('--version-code',type=int,default=28)
+parser.add_argument('--dex',type=Path,help='Optional compiled replacement DEX')
 args=parser.parse_args()
 if Path(args.base).resolve()==Path(args.output).resolve():
     parser.error("Output must differ from the base APK")
@@ -81,6 +82,7 @@ with zipfile.ZipFile(args.base) as old, zipfile.ZipFile(args.output,'w') as new:
                 data=same_width(data,a,b,'utf-16le')
             data=update_version_code(data,args.version_code)
         elif k=='classes.dex':
+            if args.dex: data=args.dex.read_bytes()
             for sep in ['/', '.', '-']:
                 data=same_width(data,args.old_package.replace('.',sep),args.package.replace('.',sep),'utf-8')
             data=data[:12]+hashlib.sha1(data[32:]).digest()+data[32:]
