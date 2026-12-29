@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Pollen · Garden</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta name="theme-color" content="#235642" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute">
+      <defs>
+        <symbol id="leaf" viewBox="0 0 32 32">
+          <path
+            fill="currentColor"
+            d="M15 29v-7C6 23 2 17 2 10q12-1 15 9Q16 3 30 3q1 16-12 17v9z"
+          />
+        </symbol>
+      </defs>
+    </svg>
+    <header>
+      <strong
+        ><svg><use href="#leaf" /></svg>Pollen</strong
+      ><span id="tier"></span>
+      <div class="grow"></div>
+      <span id="weather"></span><b id="coins"></b
+      ><button id="settings" aria-label="Settings" title="Settings">⚙</button>
+    </header>
+    <main>
+      <section id="world">
+        <div id="top">
+          <small id="day"></small><button id="layout"></button>
+        </div>
+        <canvas
+          aria-label="Garden. Tap a bed, drag to rotate or pinch to zoom."
+        ></canvas>
+        <div id="zoom">
+          <button id="minus">−</button><button id="fit">Fit</button
+          ><button id="plus">+</button>
+        </div>
+      </section>
+      <div id="plots"></div>
+      <nav></nav>
+      <article id="panel"></article>
+      <footer id="status"></footer>
+    </main>
+    <button id="scan-launcher" data-key="scan" type="button" aria-label="Scan or identify a plant" aria-pressed="false" title="Scan a plant">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M8 5h8l1.5 2.5H20a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9.5a2 2 0 0 1 2-2h2.5L8 5Z"/>
+        <circle cx="12" cy="13" r="3.5"/>
+      </svg><span>Scan</span>
+    </button>
+    <div id="toast" role="status"></div>
+    <input hidden type="file" accept=".json" id="import" />
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

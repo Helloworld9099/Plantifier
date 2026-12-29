@@ -1,0 +1,32 @@
+{
+  "name": "pollen",
+  "version": "2.2.0",
+  "description": "Pollen garden and breeding game",
+  "scripts": {
+    "test": "node --import tsx --test test.ts",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "start": "node --import tsx server.mjs",
+    "test:server": "node online-test.mjs",
+    "prestart": "node install-world.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "onnxruntime-node": "^1.21.0",
+    "sharp": "^0.35.6",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@fontsource/fraunces": "^6.0.1",
+    "@fontsource/nunito": "^6.0.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.180.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

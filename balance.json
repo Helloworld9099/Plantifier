@@ -1,0 +1,30 @@
+{
+  "minutesPerDay": 1440,
+  "seasonDays": 3,
+  "tools": {
+    "Watering cart": 35,
+    "Sprinklers": 95,
+    "Harvest bot": 170,
+    "Breeding lab": 115,
+    "Greenhouse": 85,
+    "Orchard": 55,
+    "Forest": 60,
+    "Pond": 70,
+    "Exotic": 110
+  },
+  "decor": {
+    "Bee box": 24,
+    "Butterfly bush": 18,
+    "Lantern": 16,
+    "Mushrooms": 12
+  },
+  "quests": [
+    ["Farmer", "Harvest three crops", 3, "Watering cart"],
+    ["Breeder", "Make three crosses", 3, "Breeding lab"],
+    ["Explorer", "Record three species", 3, "Greenhouse"],
+    ["Decorator", "Decorate three plots", 3, "Sprinklers"]
+  ],
+  "tiers": ["Backyard", "Nursery", "Botanical estate", "Fantasy ecosystem"],
+  "prices": [6, 9, 3, 5, 4, 6, 7, 8, 6, 6, 5, 5, 4, 5, 6],
+  "seeds": [0, 9, 6, 8, 10, 12, 22, 28, 32, 12, 12, 12, 12, 12, 12]
+}
