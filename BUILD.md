@@ -1,3 +1,9 @@
+# Plantifier 3.6 — Full fog-of-war coverage
+
+- Keep identical tile-sized puffy 3D clouds, adding an opaque, softly curved cloud base that fills every tile to its four borders. The bases meet edge-to-edge instead of showing green corners.
+- The software fallback uses the same full-tile surface at far zoom.
+- The fog test now also checks actual upward occlusion with 121 rays across the geometry, including near each corner.
+
 # Plantifier 3.5 — Uniform fog tiles
 
 - The entire unowned world uses identical one-tile cloud clusters aligned to the purchased plots, including partial rows, and distant fog is no longer enlarged.

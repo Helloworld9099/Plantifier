@@ -11,11 +11,24 @@ const white=new T.Color("#d0dae4");
 // form a single instance; all dimensions are normalized to one cell.
 const puff=(x:number,y:number,z:number,rx:number,ry:number,rz:number,detail=1)=>
  new T.IcosahedronGeometry(1,detail).scale(rx,ry,rz).translate(x,y,z);
+// Opaque cloud floor follows the exact cell boundaries. Every border
+// vertex is at the same height, so adjacent cells meet without green
+// corners or seams. Keep a gently raised top and soft puffs within it.
+const blanket=new T.PlaneGeometry(FOG_TILE_WIDTH,FOG_TILE_DEPTH,6,6).rotateX(-Math.PI/2);
+const blanketPosition=blanket.getAttribute("position");
+for(let i=0;i<blanketPosition.count;i++){
+ const x=blanketPosition.getX(i),z=blanketPosition.getZ(i);
+ const u=x/FOG_TILE_WIDTH+.5,v=z/FOG_TILE_DEPTH+.5;
+ blanketPosition.setY(i,.24+.07*Math.sin(Math.PI*u)*Math.sin(Math.PI*v));
+}
+blanket.computeVertexNormals();
+const floor=blanket.toNonIndexed();blanket.dispose();
 const puffs=[
- puff(0,0,0,1.06,.19,1.15),
- puff(-.40,.13,.09,.66,.28,.86),
- puff(.40,.10,.09,.66,.29,.86),
- puff(0,.22,-.24,.65,.36,.89)
+ floor,
+ puff(0,.19,0,1.06,.19,1.15),
+ puff(-.40,.29,.09,.66,.28,.86),
+ puff(.40,.26,.09,.66,.29,.86),
+ puff(0,.36,-.24,.65,.36,.89)
 ];
 const cloudGeometry=mergeGeometries(puffs)!;
 puffs.forEach(p=>p.dispose());
@@ -45,7 +58,7 @@ export function tiledFog(root:T.Group,W:number,D:number,rows:number,cols:number,
   for(const x of [-1,1])for(const z of [-1,1]){
    planeRay.setFromCamera(new T.Vector2(x,z),camera);
    const {origin,direction}=planeRay.ray;
-   for(const level of [worldY+MID_Y-.4,worldY+MID_Y+.65]){
+   for(const level of [worldY+MID_Y-.4,worldY+MID_Y+.78]){
     const t=(level-origin.y)/direction.y,p=origin.clone().addScaledVector(direction,t);
     x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);z0=Math.min(z0,p.z);z1=Math.max(z1,p.z);
    }

@@ -323,12 +323,25 @@ test("fog uses identical one-cell clouds, including partial rows and distant chu
  const view=new T.OrthographicCamera(-20,20,12,-12,.1,500);
  const checks=()=>{
   const all=new Set<string>(),m=new T.Matrix4(),v=new T.Vector3(),q=new T.Quaternion(),scale=new T.Vector3();
+  let coverageChecked=false;
   root.traverse(mesh=>{
    if(!(mesh instanceof T.InstancedMesh))return;
    mesh.geometry.computeBoundingBox();
    const size=mesh.geometry.boundingBox!.getSize(new T.Vector3());
    assert.ok(Math.abs(size.x-FOG_TILE_WIDTH)<1e-6);
    assert.ok(Math.abs(size.z-FOG_TILE_DEPTH)<1e-6);
+   // Test the full top footprint, not merely the geometry bounding box:
+   // even near all four corners there must be an opaque upward surface.
+   if(!coverageChecked){
+    const tile=new T.Mesh(mesh.geometry,new T.MeshBasicMaterial());
+    const ray=new T.Raycaster();
+    for(let a=0;a<=10;a++)for(let b=0;b<=10;b++){
+     const x=((a/10)-.5)*FOG_TILE_WIDTH*.999,z=((b/10)-.5)*FOG_TILE_DEPTH*.999;
+     ray.set(new T.Vector3(x,2,z),new T.Vector3(0,-1,0));
+     assert.ok(ray.intersectObject(tile).length>0,`uncovered cloud tile at ${x},${z}`);
+    }
+    tile.material.dispose();coverageChecked=true;
+   }
    for(let i=0;i<mesh.count;i++){
     mesh.getMatrixAt(i,m);m.decompose(v,q,scale);
     assert.deepEqual(scale.toArray(),[1,1,1]);

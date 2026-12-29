@@ -20,7 +20,7 @@ function paint(ctx:CanvasRenderingContext2D,scene:T.Group,camera:T.OrthographicC
     const rx=3/(camera.right-camera.left)*2,ry=3/(camera.top-camera.bottom)*2;
     if(q.x+rx< -1||q.x-rx>1||q.y+ry< -1||q.y-ry>1)continue;
     if(rx*width<13&&ry*height<13){
-     const corners=[[-1.06,-1.15],[1.06,-1.15],[1.06,1.15],[-1.06,1.15]].map(([x,z])=>new V(x,.12,z).applyMatrix4(world).project(camera));
+     const corners=[[-1.06,-1.15],[1.06,-1.15],[1.06,1.15],[-1.06,1.15]].map(([x,z])=>new V(x,.24,z).applyMatrix4(world).project(camera));
      for(const [i,j,k] of [[0,1,2],[0,2,3]]){const a=corners[i],b=corners[j],c=corners[k];tris.push({layer:1,z:(a.z+b.z+c.z)/3,points:[(a.x+1)*width/2,(1-a.y)*height/2,(b.x+1)*width/2,(1-b.y)*height/2,(c.x+1)*width/2,(1-c.y)*height/2],color:color.getStyle()})}
      continue;
     }
