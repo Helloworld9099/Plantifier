@@ -1,4 +1,4 @@
-const id = "pollen-v2.8-land";
+const id = "pollen-v2.9-live";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches

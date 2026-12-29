@@ -434,3 +434,49 @@ body { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 #land-cost { font-variant-numeric:tabular-nums; }
 .inherited-parent { border-left:3px solid #c1d7aa; padding:8px 10px; margin:8px 0; }
 .inherited-parent p { margin:3px 0 5px; }
+
+/* Live camera: a dedicated screen, not a garden page or file upload. */
+body[data-scanning="true"] { overflow:hidden; }
+body[data-scanning="true"] > header,body[data-scanning="true"] > main,body[data-scanning="true"] > #scan-launcher { visibility:hidden; }
+#live-scanner[hidden],#live-scanner [hidden] { display:none!important; }
+#live-scanner { position:fixed; inset:0; z-index:100; background:#101b16; color:#fff; overflow:hidden; overscroll-behavior:contain; font-family:Nunito,sans-serif; }
+#scan-video,.scan-shade { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.scan-shade { pointer-events:none; background:linear-gradient(180deg,#101b16be 0%,transparent 23%,transparent 42%,#101b16ed 79%,#101b16 100%); }
+.scan-top { position:absolute; top:calc(12px + env(safe-area-inset-top,0px)); left:16px; right:16px; display:flex; align-items:center; justify-content:space-between; gap:10px; z-index:4; font-weight:800; }
+.scan-top button { width:44px;height:44px;padding:0; border-radius:50%; background:#12231bbd;color:#fff;font-size:26px;line-height:1; }
+.scan-top-state { font-size:12px; color:#c8decd; min-width:44px;text-align:right; }
+.scan-target { position:absolute; top:43%; left:50%; transform:translate(-50%,-50%); width:min(76vw,43vh); aspect-ratio:1; pointer-events:none; border:1px solid #ffffff25;border-radius:24px; }
+.scan-target i { position:absolute; width:34px;height:34px; border:3px solid #e8f3e1;border-radius:0;margin:0; }
+.scan-target i:nth-child(1){top:0;left:0;border-right:0;border-bottom:0;border-top-left-radius:18px}
+.scan-target i:nth-child(2){top:0;right:0;border-left:0;border-bottom:0;border-top-right-radius:18px}
+.scan-target i:nth-child(3){bottom:0;left:0;border-right:0;border-top:0;border-bottom-left-radius:18px}
+.scan-target i:nth-child(4){bottom:0;right:0;border-left:0;border-top:0;border-bottom-right-radius:18px}
+.scan-bottom { position:absolute; bottom:0;left:0;right:0;padding:18px max(16px,env(safe-area-inset-left,0px)) calc(16px + env(safe-area-inset-bottom,0px));max-width:670px;margin:auto; }
+#scan-rank,.scan-review-kicker { text-transform:uppercase;letter-spacing:.10em;font-size:11px;color:#b5e3b1;font-weight:800 }
+#scan-identification { color:#fff;font:600 clamp(22px,6vw,32px) Fraunces,serif;letter-spacing:-.3px;margin:5px 0; overflow-wrap:anywhere;}
+#scan-guide { color:#e1e7e0;margin:4px 0 14px;font-size:14px;min-height:34px; }
+#scan-meter { list-style:none;margin:12px 0 14px;padding:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px; }
+#scan-meter li { min-width:0;display:flex;flex-direction:column;gap:7px;align-items:center;color:#bdc8c0;font-size:clamp(9px,2.5vw,12px);font-weight:800;text-align:center; }
+.scan-meter-track { display:block;width:100%;height:6px;background:#74837963;border-radius:2px; }
+#scan-meter li[data-status="confirmed"] .scan-meter-track { background:#b7eb8d; }
+#scan-meter li[data-status="confirmed"] { color:#dff7d7; }
+.scan-actions { display:flex;justify-content:center;align-items:center;gap:16px;min-height:70px; }
+#scan-capture { display:grid;place-items:center;width:68px;height:68px;border:3px solid #b5c2b7;border-radius:50%;padding:5px;background:transparent;opacity:1; }
+#scan-capture span { display:block;width:100%;height:100%;border-radius:50%;background:#89958b70; }
+#scan-capture.identified { border-color:#b7eb8d;box-shadow:0 0 0 5px #b7eb8d38; }
+#scan-capture.identified span { background:#b7eb8d; }
+#scan-retry,#scan-rescan { background:#30483a;color:#fff;border:1px solid #648172; }
+#scan-confidence { text-align:center;color:#c7d6ca;font-size:11px;margin:8px 0 0; }
+#scan-review { position:absolute;inset:0;background:#15261c;display:flex;flex-direction:column;overflow:auto;padding:calc(66px + env(safe-area-inset-top,0px)) 16px calc(18px + env(safe-area-inset-bottom,0px)); }
+.scan-review-picture { flex-shrink:0;max-width:440px;width:100%;margin:0 auto; }
+#scan-review-image { display:block;width:100%;height:min(34vh,320px);max-height:none;object-fit:contain;background:#0b1710;border-radius:16px; }
+.scan-review-content { width:100%;max-width:540px;margin:15px auto 0; }
+.scan-review-content h2 { color:#fff; }
+.scan-review-content p { color:#d3e0d4; }
+#scan-review-taxonomy { display:grid;grid-template-columns:85px 1fr;gap:5px 10px;font-size:13px;margin:12px 0; }
+#scan-review-taxonomy dt { color:#aec6b5; }
+#scan-review-taxonomy dd { margin:0;color:#fff;overflow-wrap:anywhere; }
+.scan-review-actions { display:flex;gap:8px;flex-wrap:wrap; }
+#scan-confirm { background:#b7eb8d;color:#183721;flex:1; }
+#scan-review-error { color:#ffd2c2; }
+@media(max-height:600px){.scan-target{top:38%;width:min(50vw,29vh)}.scan-bottom{padding-top:4px}.scan-actions{min-height:52px}#scan-capture{height:54px;width:54px}#scan-guide{min-height:0;margin-bottom:4px}#scan-meter{margin:6px 0}}

@@ -30,9 +30,10 @@ import { forecast, express, templates } from "./genetics";
 import rules from "./genes.json";
 import balance from "./balance.json";
 import { load, save } from "./storage";
-import { processPhoto, palette, catalogTemplate, type Match } from "./photo";
+import { processPhoto, palette, catalogTemplate } from "./photo";
+import {LiveScanner, type ScannerCapture} from "./scanner";
+import {ranks} from "./scanner-confidence";
 import {WORLD_F1_PAIRS, WORLD_CATALOG_TAXA, canonicalTaxon} from "./families";
-import {validTaxon} from "./game";
 const el = (id: string) => document.getElementById(id)!,
   field = (id: string) => el(id) as HTMLInputElement,
   val = (id: string) => field(id).value;
@@ -84,19 +85,11 @@ let token = "",
   visiting = false,
   locked = false,
   mode = "offline",
-  coverage = 0,
-  metric = "",
-  query = "",
-  photo: Awaited<ReturnType<typeof processPhoto>> | undefined,
-  matches: Match[] = [],
-  provider = "",
-  choice = -1,
   landQty = 1;
 const tabs = [
   "Garden",
   "Breed",
   "Lines",
-  "Discover",
   "Market",
 ];
 function toast(t: string) {
@@ -174,7 +167,7 @@ function collection(){
 function library(){
  const all=Object.values(s.plants).reverse()
  return collection()+'<hr><h2>Breeding records</h2><p>Every individual stays here after sale or harvest. Select a plant to see four generations of ancestors and its offspring.</p>'+drop('archive','Choose an individual',all.map(p=>[p.id,p.name+' · G'+p.generation+' · '+p.id]),all[0].id)+btn('lookupLine','Open family tree',true)+
- '<hr><small>Highest generation · G'+all.reduce((n,p)=>Math.max(n,p.generation),0)+'</small>'+all.filter(p=>p.generation).slice(0,25).map(p=>line(esc(p.name)+' · G'+p.generation,btn('inspect:'+p.id,'View '+p.id))).join('')
+ '<hr><small>Highest generation · G'+all.reduce((n,p)=>Math.max(n,p.generation),0)+'</small>'+all.filter(p=>p.generation).slice(0,25).map(p=>line(esc(p.name)+' · G'+p.generation,btn('inspect:'+p.id,'View '+p.id))).join('')+fieldJournal()
 }
 function family(p: Spec) {
   return (
@@ -407,7 +400,7 @@ function settings() {
         btn("export", "Export local save"),
         btn("import", "Import"),
       ) +
-      "<p>Exports include private observation photos. Local growth uses elapsed time, up to one year per return.</p>",
+      "<p>Exports include private observation photos. Local growth uses elapsed time, up to one year per return.</p><p>Taxonomy: <a href=\"https://doi.org/10.48580/d477p\" target=\"_blank\" rel=\"noopener noreferrer\">GBIF Backbone Taxonomy</a> (GBIF Secretariat, <a href=\"https://creativecommons.org/licenses/by/4.0/\" target=\"_blank\" rel=\"noopener noreferrer\">CC BY 4.0</a>; filtered family classifications).</p>",
     net
       ? "<p>Return to your local profile to use test tools.</p>"
       : "<h2>Test tools · local only</h2>" +
@@ -439,141 +432,19 @@ function settings() {
           '"></label>',
   );
 }
-function accepted(m?: Match) {
-  return m
-    ? metric === "regional"
-      ? m.species.split(" ").slice(0, 2).join(" ")
-      : m.species
-    : "";
-}
-function discover() {
-  if (net)
-    return (
-      "<h2>Private field journal</h2><p>Camera discoveries stay in the local garden. Switch profiles to record a plant.</p>" +
-      btn("local", "Local garden")
-    );
-  let m = matches[choice];
-  return grid(
-    "<small>Discovery · " +
-      s.points +
-      ' points</small><h2>Observe a plant</h2><p>Photograph a plant without picking, tasting or entering private property. No location needed.</p><label>Camera<input type="file" accept="image/*" capture="environment" id="camera"></label><label>Or select a photo<input id="file" type="file" accept="image/*"></label>' +
-      (photo
-        ? '<img src="' +
-          photo.photo +
-          '">' +
-          row(
-            mode === "offline" ? "" : btn("identify", "Identify", true),
-            mode !== "world" && coverage ? btn("world", "Worldwide") : "",
-            coverage && mode !== "local"
-              ? btn("regional", "European model")
-              : "",
-            btn("clear", "Clear"),
-          )
-        : "") +
-      "<p>" +
-      (
-        {
-          offline:
-            "Start the included server for AI identification. Manual entries work here.",
-          world:
-            "Worldwide · " +
-            coverage.toLocaleString("en-US") +
-            (nativeAndroid?" plant names. Photos stay on your phone. Worldwide downloads 308 MB once.":" plant names. Photos stay on your game server."),
-          local:
-            "Photos sent for identification are processed on your game server. Model coverage is southwestern Europe.",
-          api: "Identification forwards the resized photo to Pl@ntNet.",
-          mock: "Mock mode · examples only.",
-        } as any
-      )[mode] +
-      "</p>",
-    "<small>" +
-      esc(provider || "Review") +
-      "</small><h2>" +
-      (metric === "manual" ? "Name search" : "Likely matches") +
-      "</h2>" +
-      (coverage
-        ? '<label>Search 350,364 plant names<input id="lookup" maxlength="80" value="' +
-          esc(query) +
-          '"></label>' +
-          btn("find", "Search catalog")
-        : "") +
-      (metric === "manual" && !matches.length
-        ? "<p>No match found. You can still enter a name below.</p>"
-        : "") +
-      (metric === "cosine"
-        ? "<p>Higher similarity means a closer visual match. This score is not a probability. Try a close-up if the results look wrong.</p>"
-        : "") +
-      matches
-        .map((m, j) =>
-          row(
-            btn(
-              "match:" + j,
-              m.species +
-                (m.common ? " (" + m.common + ")" : "") +
-                (metric === "manual"
-                  ? m.manualOnly
-                    ? " · name only"
-                    : ""
-                  : metric === "cosine"
-                    ? " · " + m.score.toFixed(3)
-                    : " · " + (100 * m.score).toFixed(1) + "%"),
-              j === choice,
-            ),
-          ),
-        )
-        .join("") +
-      '<p>Check the match before confirming. Edit the label to correct it.</p><label>Confirmed name<input id="label" maxlength="240" value="' +
-      esc(accepted(m)) +
-      '"></label>' +
-      drop(
-        "shape",
-        "Low-poly template",
-        [
-          [-2, "Automatic · breedable seed"],
-          [-1, "Catalog only"],
-          ...templates.map((p, i) => [i, p.name + " · " + p.g.form.body]),
-        ],
-        -2,
-      ) +
-      "<p>Uses the selected body, photo colors and proportions of colored regions. Backgrounds can affect the result. This is a stylized interpretation.</p>" +
-      btn("confirm", "Confirm observation", true),
-    "<small>Real observations · " +
-      s.records.length +
-      "</small><h2>Field journal</h2>" +
-      s.records
-        .map(
-          (r, i) =>
-            "<details><summary>" +
-            esc(r.name) +
-            " × " +
-            r.count +
-            "</summary>" +
-            (r.photo ? '<img src="' + r.photo + '">' : "") +
-            "<p>" +
-            esc(r.date.slice(0, 10)) +
-            " · " +
-            esc(r.source) +
-            " " +
-            esc(r.family) +
-            '</p><a target="_blank" rel="noopener noreferrer" href="https://powo.science.kew.org/results?q=' +
-            encodeURIComponent(r.name) +
-            '">Check Kew taxonomy</a>' +
-            row(
-              r.line
-                ? btn("inspect:" + r.line, "3D preview") +
-                    btn("line:" + i, "Seed · 12")
-                : "",
-              btn("correct:" + i, "Correct label"),
-              btn("forget:" + i, "Remove photo"),
-            ) +
-            "</details>",
-        )
-        .join(""),
-  );
+function fieldJournal(){
+ return '<hr><h2>Observed plants · '+s.records.length+'</h2>'+(s.records.length?s.records.map((r,i)=>
+   '<details><summary>'+esc(r.name)+' × '+r.count+'</summary>'+
+   (r.photo?'<img src="'+r.photo+'" alt="Observed plant">':'')+
+   '<p>'+esc(r.common||r.family||'')+' · '+esc(r.date.slice(0,10))+' · '+esc(r.source)+'</p>'+
+   (r.taxonomy?r.taxonomy.map((v,j)=>v?line(ranks[j],esc(v)):'').join(''):'')+
+   '<a target="_blank" rel="noopener noreferrer" href="https://powo.science.kew.org/results?q='+encodeURIComponent(r.name)+'">Check botanical information</a>'+
+   row(r.line?btn("inspect:"+r.line,"3D preview")+btn("line:"+i,"Seed · 12"):"",r.photo?btn("forget:"+i,"Remove saved photo"):"")+'</details>'
+ ).join(''):'<p>Plants identified using the live scanner appear here.</p>');
 }
 function render(anim = -1) {
   header();
-  el("scan-launcher").setAttribute("aria-pressed", String(tab==="Discover"));
+  el("scan-launcher").setAttribute("aria-pressed", String(scanner.isOpen));
   el("plots").innerHTML = s.plots
     .map(
       (x, i) =>
@@ -608,7 +479,6 @@ function render(anim = -1) {
           {
             Garden: garden,
             Breed: breedingPanel, Lines:library,
-            Discover: discover,
             Market: market,
             Settings: settings,
           } as Record<string, () => string>
@@ -636,13 +506,18 @@ async function persist() {
 const nativeAndroid=(window as any).PollenAndroid
 const pending=new Map<string,(r:any)=>void>();let seq=0
 ;(window as any).pollenReply=(id:string,r:any)=>{pending.get(id)?.(r);pending.delete(id)}
-;(window as any).pollenProgress=(msg:string)=>{clearTimeout(timer);el("toast").textContent=msg}
-;(window as any).pollenBack=()=>{tab="Garden";inspect="";render()}
-async function request(path: string, body: BodyInit) {
+;(window as any).pollenProgress=(msg:string)=>{if(scanner.isOpen)scanner.progress(msg);else{clearTimeout(timer);el("toast").textContent=msg}}
+;(window as any).pollenBack=()=>{if(scanner.isOpen){scanner.close();return}tab="Garden";inspect="";render()}
+;(window as any).pollenScannerBackground=()=>{if(scanner.isOpen)scanner.close()}
+async function request(path: string, body: BodyInit, signal?:AbortSignal) {
  if(nativeAndroid){
  const payload=typeof body==="string"?body:await new Promise<string>((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(String(reader.result).split(",")[1]);reader.onerror=no;reader.readAsDataURL(body as Blob)})
  let id=String(++seq)
- let r=await new Promise<any>(ok=>{pending.set(id,ok);nativeAndroid.request(id,path,payload)})
+ let r=await new Promise<any>((ok,no)=>{
+  const timeout=window.setTimeout(()=>{pending.delete(id);no(Error("Recognition took too long. Retry when the model is ready."))},600000);
+  pending.set(id,v=>{clearTimeout(timeout);ok(v)});
+  try{nativeAndroid.request(id,path,payload)}catch(e){clearTimeout(timeout);pending.delete(id);no(e)}
+ })
  if(r.error)throw Error(r.error);return r
  }
   if (location.protocol === "file:")
@@ -650,7 +525,7 @@ async function request(path: string, body: BodyInit) {
   let res = await fetch("/api/" + path, {
     method: "POST",
     body,
-    signal: AbortSignal.timeout(90000),
+    signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(180000)]) : AbortSignal.timeout(90000),
   });
   if (!res.headers.get("content-type")?.includes("json"))
     throw Error("Start the Pollen server first");
@@ -658,6 +533,32 @@ async function request(path: string, body: BodyInit) {
   if (data.error) throw Error(data.error);
   return data;
 }
+const scanner=new LiveScanner({
+ model:()=>nativeAndroid?"world":mode,
+ identify:(blob,signal)=>request(nativeAndroid||mode==="world"?"world":"identify",blob,signal),
+ onOpen:()=>{
+  document.body.dataset.scanning="true";
+  document.querySelectorAll<HTMLElement>("body>header,body>main,#scan-launcher").forEach(e=>e.inert=true);
+  el("scan-launcher").setAttribute("aria-pressed","true");
+ },
+ onClose:()=>{
+  delete document.body.dataset.scanning;
+  document.querySelectorAll<HTMLElement>("body>header,body>main,#scan-launcher").forEach(e=>e.inert=false);
+  el("scan-launcher").setAttribute("aria-pressed","false");
+  if(!document.hidden)el("scan-launcher").focus({preventScroll:true});
+ },
+ confirm:async(capture:ScannerCapture)=>{
+  if(net||visiting)throw Error("Return to your local garden first.");
+  const m=capture.match;
+  const photo=await processPhoto(new File([capture.blob],"live-scan.jpg",{type:"image/jpeg"}));
+  const kind=catalogTemplate(m.species,m.family);
+  sync(s);
+  const result=observe(s,m.species,photo.photo,capture.provider,m.family,kind,palette(kind,photo.swatches),photo.shape,{common:m.common,taxonomy:capture.lineage});
+  const record=s.records.find(r=>canonicalTaxon(r.name)===canonicalTaxon(m.species));
+  if(record?.line){inspect=record.line;tab="Details";window.scrollTo(0,0)}
+  render();await persist();toast(result);ping();
+ }
+});
 async function online(op: string, params: any = {}) {
   let previous = net;
   net = await request("play", JSON.stringify({ op, token, ...params }));
@@ -699,12 +600,9 @@ async function run(key: string) {
       choose(n);
       return;
     case "scan":
-      tab = "Discover";
-      inspect = "";
-      render();
-      el("panel").scrollIntoView({block:"start"});
-      // Must stay in the original user gesture for mobile camera capture.
-      if (!net && el("camera")) field("camera").click();
+      if(net)throw Error("Return to your local garden to scan a plant.");
+      // Do not hold the garden action lock across camera permission or inference.
+      void scanner.start();
       return;
     case "tab":
       if (!tabs.includes(arg) && arg !== "Settings") return;
@@ -789,87 +687,6 @@ async function run(key: string) {
         }
       }
       break;
-    case "find": {
-      query = val("lookup").trim();
-      if (query.length < 2) throw Error("Enter at least two letters");
-      let res = await request("names", query);
-      matches = res.results;
-      metric = "manual";
-      provider = "Manual · TreeOfLife";
-      choice = -1;
-      break;
-    }
-    case "world":
-    case "regional":
-    case "identify": {
-      if (!photo) return;
-      toast("Analyzing photo…");
-      let res = await request(k, photo.blob);
-      metric = res.metric || "regional";
-      query = "";
-      matches = res.results;
-      provider = res.provider;
-      choice = -1;
-      toast("Review the candidates before confirming.");
-      break;
-    }
-    case "clear":
-      photo = undefined;
-      matches = [];
-      choice = -1;
-      provider = "";
-      metric = "";
-      query = "";
-      break;
-    case "match":
-      choice = n;
-      break;
-    case "confirm": {
-      if (!photo) throw Error("Select a photo first");
-      if (provider.startsWith("Mock"))
-        throw Error("Sample results cannot create real entries");
-      let oldCount = s.records.length;
-      let m = matches[choice],
-        label = val("label").trim(),
-        verified = m && label === accepted(m),
-        selectedKind = +val("shape"),
-        kind = selectedKind === -2 ? catalogTemplate(label, verified ? m.family : "") : selectedKind;
-      toast(
-        observe(
-          s,
-          label,
-          photo.photo,
-          verified ? provider : "Player label",
-          verified ? m.family : "",
-          kind,
-          kind >= 0 ? palette(kind, photo.swatches) : [],
-          photo.shape,
-        ),
-      );
-      if (s.records.length > oldCount && s.records.at(-1)?.line) {
-        inspect = s.records.at(-1)!.line;
-        tab = "Details";
-        window.scrollTo(0, 0);
-      }
-      photo = undefined;
-      matches = [];
-      choice = -1;
-      provider = "";
-      metric = "";
-      query = "";
-      break;
-    }
-    case "correct": {
-      let r = s.records[n],
-        v = prompt("Correct the observation name", r.name)?.trim();
-      if (v && validTaxon(v) && !s.records.some((x) => x!==r && canonicalTaxon(x.name)===canonicalTaxon(v))) {
-        r.name = v;
-        r.source = "Player correction";
-        r.family = "";
-        if (r.line) { s.plants[r.line].name = v; s.plants[r.line].taxon = v; }
-      }
-      break;
-    }
     case "forget":
       s.records[n].photo = "";
       break;
@@ -977,6 +794,7 @@ function failure(e: any) {
   toast(e.message || "Action failed");
 }
 document.addEventListener("click", async (e) => {
+  if((e.target as HTMLElement).closest("#live-scanner"))return;
   let key = (e.target as HTMLElement).closest("button")?.dataset.key;
   if (!key || locked || !ready) return;
   locked = true;
@@ -1028,17 +846,6 @@ document.addEventListener("change", async (e) => {
         sync(s);
         s.rate = +v;
         break;
-      case "camera":
-      case "file":
-        if (!node.files?.length) return;
-        photo = await processPhoto(node.files[0]);
-        const pendingLookup = el("lookup") ? val("lookup") : "";
-        choice = -1;
-        matches = [];
-        provider = "";
-        metric = "";
-        query = pendingLookup;
-        break;
       case "import":
       {
         let file = node.files?.[0];
@@ -1076,20 +883,18 @@ async function init() {
   ready = true;
   render();
   await persist();
-  if(nativeAndroid){mode="world";coverage=335853;if(tab==="Discover")render()}else if (location.protocol !== "file:") {
+  if(nativeAndroid){mode="world"}else if (location.protocol !== "file:") {
     if ("serviceWorker" in navigator && !import.meta.env.DEV)
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     try {
       const config = await (await fetch("/api/mode")).json();
       mode = config.mode;
-      coverage = config.coverage || 0;
-      if (tab === "Discover") render();
     } catch {}
   }
 }
 void init();
 setInterval(() => {
-  if (!ready || locked || visiting) return;
+  if (!ready || locked || visiting || scanner.isOpen) return;
   let before = s.plots.map(stage);
   sync(s);
   if (document.activeElement?.matches("input,select,textarea")||document.querySelector("details[open]")) return;
@@ -1101,6 +906,6 @@ document.addEventListener("visibilitychange", () => {
   if (ready && !net) {
     sync(s);
     void persist();
-    if (!document.hidden&&!nativeAndroid) render();
+    if (!document.hidden&&!nativeAndroid&&!scanner.isOpen) render();
   }
 });

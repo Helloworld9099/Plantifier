@@ -341,3 +341,44 @@ test("full APK catalog maps all 350,364 names to distinct exact G1 keys",async(t
  }
  assert.equal(pairs.size,WORLD_CATALOG_TAXA)
 })
+
+import {assess,TaxonomyTracker,lineageFor,sceneDifference,speciesIdentity} from "./scanner-confidence"
+const prediction=(primary="Helianthus annuus",family="Asteraceae",top=.43,rival=.34)=>({provider:"BioCLIP 2 · Worldwide",metric:"cosine",results:[{species:primary,family,common:"Sunflower",score:top},{species:"Helianthus tuberosus",family:"Asteraceae",score:rival},{species:"Bellis perennis",family:"Asteraceae",score:rival-.01}]})
+test("taxonomy meter gets actual family backbone ranks and waits for multiple real predictions",()=>{
+ const tracker=new TaxonomyTracker()
+ assert.deepEqual(lineageFor(prediction().results[0]),["Plantae","Tracheophyta","Magnoliopsida","Asterales","Asteraceae","Helianthus","Helianthus annuus"])
+ assert.equal(tracker.push(prediction()).canCapture,false)
+ assert.equal(tracker.push(prediction()).canCapture,false)
+ const stable=tracker.push(prediction())
+ assert.equal(stable.canCapture,true);assert.equal(stable.deepest,6);assert.equal(stable.labels.length,7)
+ tracker.reset()
+ assert.equal(tracker.push(prediction()).canCapture,false)
+})
+test("ambiguous near-identical species preserve broad classification without awarding a seed",()=>{
+ const t=new TaxonomyTracker()
+ let result=prediction("Helianthus annuus","Asteraceae",.40,.397)
+ for(let i=0;i<4;i++)t.push(result)
+ const stable=t.push(result)
+ assert.equal(stable.canCapture,false);assert.equal(stable.labels[6],null);assert.equal(stable.labels[4],"Asteraceae")
+ assert.equal(assess({...result,provider:"Mock · sample only"}).match,null)
+ assert.equal(assess(prediction("Helianthus annuus","Asteraceae",.17,.15)).match,null)
+ assert.equal(assess({...result,results:[result.results[0]]}).match,null)
+ assert.equal(speciesIdentity("Helianthus sp."),null);assert.equal(speciesIdentity("Helianthus"),null)
+})
+test("subject changes, conflicting current results and low confidence clear capture eligibility",()=>{
+ const t=new TaxonomyTracker()
+ for(let i=0;i<3;i++)t.push(prediction())
+ assert.equal(t.push(prediction()).canCapture,true)
+ const changed=prediction("Quercus alba","Fagaceae",.44,.30)
+ assert.equal(t.push(changed).canCapture,false)
+ assert.equal(t.push(changed).canCapture,false)
+ assert.equal(t.push(changed).canCapture,true)
+ assert.equal(t.push(prediction("Quercus alba","Fagaceae",.13,.10)).canCapture,false)
+ assert.equal(sceneDifference(new Uint8Array([0,0,0]),new Uint8Array([255,255,255])),1)
+})
+test("real catalog family map contains all known families and missing ranks remain unfilled",async()=>{
+ const {readFile}=await import("node:fs/promises")
+ const rows=(await readFile(new URL("./world/manual.tsv",import.meta.url),"utf8")).trimEnd().split("\n")
+ for(const row of rows){const [species,family=""]=row.split("\t");if(!family)continue;assert.equal(lineageFor({species,family,score:.9})[0],"Plantae",family)}
+ assert.equal(lineageFor({species:"Unknownus example",family:"Unmappedfamily",score:.99})[0],null)
+})

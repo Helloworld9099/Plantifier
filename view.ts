@@ -265,6 +265,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
   let last = -100,
     reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   renderer.setAnimationLoop((t) => {
+    if (document.body.dataset.scanning==="true") return;
     if (t - last < (pointers.size ? 16 : 48)) return;
     last = t;
     world.rotation.y = angle;

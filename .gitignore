@@ -21,3 +21,6 @@ __pycache__/
 unsigned.apk
 aligned.apk
 new.apk
+
+unsigned-scanner.apk
+*.idsig

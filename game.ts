@@ -63,6 +63,8 @@ type Entry = {
   photo: string;
   source: string;
   family: string;
+  common?: string;
+  taxonomy?: (string|null)[];
   line: string;
   count: number;
   last: number;
@@ -367,6 +369,7 @@ export function observe(
   kind: number,
   colors: string[],
   shape?: { aspect: number; coverage: number; colorShare: number },
+  details?: {common?:string;taxonomy?:(string|null)[]},
 ) {
   check(validTaxon(name), "Use a valid botanical name");
   let old = s.records.find((x) => canonicalTaxon(x.name) === canonicalTaxon(name));
@@ -380,6 +383,10 @@ export function observe(
     old.count++;
     old.photo = photo;
     old.date = new Date().toISOString();
+    if(details?.common)old.common=details.common;
+    if(details?.taxonomy)old.taxonomy=[...details.taxonomy];
+    if(family)old.family=family;
+    if(details)old.source=source;
     if (old.line && days(s.time) > old.last) {
       old.last = days(s.time);
       let p = s.plants[old.line];
@@ -413,6 +420,8 @@ export function observe(
     photo,
     source,
     family,
+    ...(details?.common?{common:details.common}:{}),
+    ...(details?.taxonomy?{taxonomy:[...details.taxonomy]}:{}),
     line,
     count: 1,
     last: days(s.time),
@@ -688,10 +697,11 @@ export function decode(raw: string): Garden {
   for (let k of s.seeds) check(Object.hasOwn(s.plants, k));
   for (let x of s.batches)
     check(Object.hasOwn(s.plants, x.id) && Number.isFinite(x.n) && x.n > 0);
-  for (let r of s.records)
-    check(
-      !r.photo || /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(r.photo),
-    );
+  for (let r of s.records){
+    check(!r.photo || /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(r.photo));
+    if(r.common!==undefined)check(typeof r.common==="string"&&r.common.length<=240);
+    if(r.taxonomy!==undefined)check(Array.isArray(r.taxonomy)&&r.taxonomy.length===7&&r.taxonomy.every(v=>v===null||typeof v==="string"&&v.length<=240));
+  }
   // Upgrade old discovery founders without changing previously collected hybrids.
   for(const r of s.records){
     const p=s.plants[r.line]
