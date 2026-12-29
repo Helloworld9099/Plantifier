@@ -1,3 +1,26 @@
+# Plantifier / Pollen 3.2 — Garden interface
+
+Android 3.2 retains the package ID, existing signing certificate, schema-3 atomic saves, offline clock, garden and genome data. The camera action is now centered in the fixed bottom navigation. The Android 35+ native activity applies status/navigation/cutout insets to the actual content container, not the WebView itself. Older Android releases retain their normal decor-fitting behavior.
+
+On launch the native bridge calls the existing SHA-256-verified worldwide model downloader on its worker thread, without requesting camera permission. The catalogue and index are already packaged in the APK; only the worldwide inference weights (~307 MB) need an initial network transfer. The model is cached and later scanner inference is offline. If the initial download fails, reopen with internet or reconnect; model status is in Settings. Garden saves and growth do not depend on the network.
+
+The numbered plot strip, conditions panel, seed-box summary and interaction footer are gone. Select beds in the 3D garden directly; the fullscreen breeding picker highlights eligible mature parents, preserves self-crosses and shows the actual Punnett preview only after selection. Active parents cannot be sold or harvested. The Plant-o-pedia includes separately searchable hybrid and observed indexes, newest first; legacy hybrids without recorded discovery timestamps fall back to their individual ID order. Garden harvest sales remain accessible in a compact disclosure only when there is produce to sell. The Market quantity presets animate the actual range input and purchase price, and purchasing is disabled during the short animation.
+
+Rebuild using the signed 3.1 APK, existing signing key, apktool, apksigner, Python and Node:
+
+```sh
+BASE_APK=/path/to/Pollen-3.1-Autosave.apk \
+APK_OUT=/path/to/Pollen-3.2-Garden.apk \
+APKTOOL_JAR=/path/to/apktool.jar \
+APKSIGNER_JAR=/path/to/apksigner.jar \
+SIGNING_KEY=/path/to/signing.p12 \
+SIGNING_PASS_FILE=/path/to/pass bash pack.sh
+```
+
+Tests: `npm test`, `npm run build`, `CHROMIUM_EXECUTABLE=/path/to/chromium python3 mobile.py`, and `python3 autosave-test.py` with the same executable. Browser tests use synthetic camera frames and a native-storage fixture; actual Android camera, system-bar positioning and external model CDN download still need an on-device check.
+
+---
+
 # Plantifier / Pollen 3.1 — Local autosave
 
 3.1 is a focused persistence update to 3.0. Android saves the complete schema-3 garden to an app-private AtomicFile (`garden-autosave.json`). The JavaScript bridge synchronously writes UTF-8, fsyncs, atomically replaces the file, and verifies the committed bytes before acknowledging success. Existing IndexedDB data is migrated once on launch; once a native save exists, it is authoritative. A failed or corrupt save is not replaced automatically by an empty or stale garden. Browser-only builds use strict-durability IndexedDB transactions where available.

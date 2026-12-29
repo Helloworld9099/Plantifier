@@ -3,7 +3,8 @@ import { kit, model, island } from "./model";
 import { random } from "./genetics";
 import { stage, type Garden } from "./game";
 const V = T.Vector3;
-function landscape(s: Garden, selected: number, cols: number) {
+export type Picker = {selected:number[];eligible:boolean[]};
+export function landscape(s: Garden, selected: number, cols: number, picker?:Picker) {
   const root = new T.Group(),
     { part, rod, finish } = kit(root),
     r = random(27),
@@ -74,8 +75,9 @@ function landscape(s: Garden, selected: number, cols: number) {
     let x = (i % cols) * 2.12 - W + 1.06,
       z = Math.floor(i / cols) * 2.3 - D + 1.15;
     points.push(new V(x, 0.39, z));
-    if (i === selected) box(x, 0.126, z, 1.033, 0.045, 1.04, "#ffe978");
-    let border = i === selected ? "#ffca51" : "#d99a5e";
+    const chosen=picker?picker.selected.includes(i):i===selected;
+    if (chosen) box(x, 0.126, z, 1.033, 0.045, 1.04, "#ffe978");
+    let border = chosen ? "#ffca51" : picker ? picker.eligible[i]?"#90c765":"#a29a89" : "#d99a5e";
     box(x, 0.24, z, 0.94, 0.14, 0.94, "#935632");
     box(
       x,
@@ -262,10 +264,12 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
     );
     if (i >= 0) tap(i);
   };
+  let keyboardPlot=0;
+  canvas.onkeydown=e=>{if(preview)return;if(e.key==="Enter"||e.key===" "){e.preventDefault();tap(keyboardPlot)}else if(["ArrowRight","ArrowLeft","ArrowUp","ArrowDown"].includes(e.key)){e.preventDefault();keyboardPlot=Math.max(0,Math.min(pts.length-1,keyboardPlot+(e.key==="ArrowRight"||e.key==="ArrowDown"?1:-1)));tap(keyboardPlot)}};
   let last = -100,
     reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   renderer.setAnimationLoop((t) => {
-    if (document.body.dataset.scanning==="true") return;
+    if (document.body.dataset.scanning==="true"||document.getElementById("world")?.hidden) return;
     if (t - last < (pointers.size ? 16 : 48)) return;
     last = t;
     world.rotation.y = comparison?0:angle;
@@ -285,6 +289,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
       );
     });
     renderer.render(scene, cam);
+    canvas.dataset.plotPositions=JSON.stringify(pts.map(p=>{const q=world.localToWorld(p.clone()).project(cam);return [(q.x+1)/2,(1-q.y)/2]}));
   });
   return (
     s: Garden,
@@ -292,6 +297,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
     cols: number,
     animate = -1,
     previewId: string|string[] = "",
+    picker?:Picker,
   ) => {
     world.traverse((x) => {
       if (x instanceof T.InstancedMesh) {
@@ -322,7 +328,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
       resize();
       return;
     }
-    let l = landscape(s, sel, cols);
+    let l = landscape(s, sel, cols,picker);
     pts = l.points;
     focus = sel;
     W = l.W;
@@ -359,7 +365,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
               new V(j, 0.6, 0),
             );
         finish();
-      } else p = model(g, k >= 3);
+      } else p = model(g, k === 4);
       p.children
         .filter((o) => o instanceof T.PointLight)
         .forEach((o) => {

@@ -35,6 +35,7 @@ export const stages = [
   "Flowering / fruiting",
 ];
 export type Spec = Plant & {
+  discoveredAt?: number;
   kind: number;
   minutes: number;
   mode: string;
@@ -307,7 +308,7 @@ export function tick(s: Garden, minutes: number) {
       if (Math.abs(b.water - 15) < 1e-8) b.water = 15;
       for (let point of [0.35, 0.75, 1])
         if (Math.abs(b.growth - point) < 1e-9) b.growth = point;
-      if(stage(b)>=3&&p.generation&&!p.discovered){p.discovered=true;s.points+=5;}
+      if(stage(b)>=3&&p.generation&&!p.discovered){p.discovered=true;p.discoveredAt=s.time+Math.min(dt,Math.max(0,(.78-(b.growth-gain))*p.minutes/rates[i].speed));s.points+=5;}
       if (b.growth >= 1 && s.gear.includes("Harvest bot") && !p.generation && !isBreeding(s,b.id))
         harvest(s, b);
     });
@@ -649,7 +650,7 @@ export function decode(raw:string):Garden{
  check(Array.isArray(s.breedingJobs));
  let highest=0;
  for(const [k,p] of Object.entries(s.plants) as [string,Spec][]){
-  check(/^p\d+$/.test(k)&&k===p.id&&Number.isSafeInteger(Number(k.slice(1)))&&typeof p.name==="string"&&p.name.length<=240&&typeof p.speciesId==="string"&&/^(real|hybrid):/.test(p.speciesId)&&p.speciesId.length<=300&&typeof p.discovered==="boolean"&&Number.isFinite(p.breedReadyAt)&&p.breedReadyAt>=0&&Number.isSafeInteger(p.generation)&&p.generation>=0&&Number.isInteger(p.kind)&&rows[p.kind]&&Number.isFinite(p.minutes)&&p.minutes>=1&&p.minutes<=240&&Number.isFinite(p.price)&&p.price>=1&&p.price<=12&&validateGenome(p.g)&&Array.isArray(p.parents)&&p.parents.length===2&&p.parents.every(a=>a===null||Object.hasOwn(s.plants,a)&&Number(a.slice(1))<Number(k.slice(1))),"Invalid plant genome or lineage");
+  check(/^p\d+$/.test(k)&&k===p.id&&Number.isSafeInteger(Number(k.slice(1)))&&typeof p.name==="string"&&p.name.length<=240&&typeof p.speciesId==="string"&&/^(real|hybrid):/.test(p.speciesId)&&p.speciesId.length<=300&&typeof p.discovered==="boolean"&&(p.discoveredAt===undefined||Number.isFinite(p.discoveredAt)&&p.discoveredAt>=0)&&Number.isFinite(p.breedReadyAt)&&p.breedReadyAt>=0&&Number.isSafeInteger(p.generation)&&p.generation>=0&&Number.isInteger(p.kind)&&rows[p.kind]&&Number.isFinite(p.minutes)&&p.minutes>=1&&p.minutes<=240&&Number.isFinite(p.price)&&p.price>=1&&p.price<=12&&validateGenome(p.g)&&Array.isArray(p.parents)&&p.parents.length===2&&p.parents.every(a=>a===null||Object.hasOwn(s.plants,a)&&Number(a.slice(1))<Number(k.slice(1))),"Invalid plant genome or lineage");
   if(p.taxon!==undefined)check(typeof p.taxon==="string"&&validTaxon(p.taxon));
   freeze(p.g);highest=Math.max(highest,Number(k.slice(1)));
  }

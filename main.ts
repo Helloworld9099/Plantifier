@@ -6,7 +6,7 @@ import "@fontsource/fraunces/latin-600.css";
 import "./style.css";
 import {pedigree} from "./lineage";
 import { view } from "./view";
-import {softwareView} from "./preview-fallback";
+import {softwareView, specimenThumbnail} from "./preview-fallback";
 import {
   fresh,
   sync,
@@ -72,8 +72,8 @@ let s = fresh(),
   sel = 0,
   compact = innerWidth <= 760,
   tab = "Garden",
-  a = 0,
-  b = 9,
+  a = -1,
+  b = -1,
   locus: keyof typeof rules.dominance = "body",
   inspect = "",
   timer = 0,
@@ -81,7 +81,7 @@ let s = fresh(),
   broken = false;
 let lastCommitted:string|undefined;
 let deferredFeedback=false, queuedToast="";
-let journalPage=0, journalQuery="",
+let picking=false, pickerParents:number[] = [], dexTab:"hybrids"|"observed"="hybrids", journalPage=0, dexQuery={hybrids:"",observed:""}, observedDetail=-1, landFrame=0,
   token = "",
   net: any = null,
   visiting = false,
@@ -91,7 +91,7 @@ let journalPage=0, journalQuery="",
 const tabs = [
   "Garden",
   "Breed",
-  "Lines",
+  "Plant-o-pedia",
   "Market",
 ];
 function toast(t: string) {
@@ -117,25 +117,36 @@ function ping() {
     o.stop(audio.currentTime + 0.29);
   } catch {}
 }
-function choose(i: number) {
-  sel = i;
-  tab = "Garden";
-  inspect = "";
-  render();
+function eligible(i:number){
+ const x=s.plots[i],p=x&&s.plants[x.id];
+ return !!p&&stage(x)>=3&&!isBreeding(s,p.id)&&p.breedReadyAt<=s.time;
+}
+function openPicker(first=-1){
+ tab="Breed"; inspect=""; a=b=-1; picking=true; pickerParents=eligible(first)?[first]:[];
+ if(first>=0)sel=first;
+ window.scrollTo(0,0); render();
+}
+function choose(i:number){
+ if(!s.plots[i]||!ready)return;
+ if(picking){
+  if(!eligible(i)){toast("Choose a mature plant that is not breeding or resting.");return;}
+  if(pickerParents[0]===i){pickerParents=[];render();return;}
+  pickerParents.push(i);sel=i;
+  if(pickerParents.length===2){[a,b]=pickerParents;picking=false;}
+  render();return;
+ }
+ sel=i;tab="Garden";inspect="";render();
 }
 let draw: ReturnType<typeof view> = () => {};
-try {
-  draw = view(document.querySelector("canvas")!, choose);
-} catch {
-  draw=softwareView(document.querySelector("canvas")!);
-}
+try { draw = view(el("garden-canvas") as HTMLCanvasElement, choose); }
+catch { draw=softwareView(el("garden-canvas") as HTMLCanvasElement,choose); }
 function header() {
   el("tier").textContent = tier(s);
-  el("coins").textContent = "● " + s.coins;
-  el("weather").textContent = season(s.time) + " · " + weather(s.time);
+  el("coins").textContent = String(s.coins);
+  el("weather").textContent = season(s.time) + ", " + weather(s.time);
   el("day").textContent =
     (visiting ? "Visit" : net ? "Online" : "Day " + (days(s.time) + 1)) +
-    " · " +
+    "  |  " +
     s.plots.length +
     " plots";
   el("layout").textContent = compact ? "Single row" : "Compact rows";
@@ -143,8 +154,8 @@ function header() {
   el("status").textContent = net
     ? "Online · " + net.name
     : broken
-      ? "Local save unavailable · reopen or restore a backup"
-      : "Saved on this device · drag to rotate · pinch to zoom";
+      ? "Local save unavailable. Reopen or restore a backup."
+      : "Saved on this device";
 }
 
 function plantChoice(p:Spec){
@@ -155,17 +166,30 @@ function tree(p:Spec){
  const bed=s.plots.findIndex(x=>x.id===p.id);
  const levels=pedigree(s,p);
  return '<section class="tree"><h2>Family tree</h2>'+levels.map((level,d)=>'<div class="level"><small>'+['Selected plant','Parents','Grandparents','Great-grandparents','Earlier ancestors'][Math.min(d,4)]+'</small>'+level.map(q=>'<div class="twig">'+btn('inspect:'+q.id,(q.discovered?q.name:'Unrevealed seed')+' · G'+q.generation)+'<p>'+esc(q.parents.filter(Boolean).join(' × ')||'Founder')+' · '+esc(q.id)+'</p></div>').join('')+'</div>').join('')+
- '<p>Tap any ancestor to explore its own parents and continue further back.</p>'+row(bed>=0?btn('plot:'+bed,'Plot '+(bed+1)):'',p.generation&&p.discovered&&!hasLiveCopy(s,p.speciesId)?btn('reseed:'+p.id,'Recover preserved seed · 12'):'',btn('tab:Lines','Encyclopedia'))+'</section>'
+ '<p>Tap any ancestor to explore its own parents and continue further back.</p>'+row(bed>=0?btn('plot:'+bed,'Plot '+(bed+1)):'',p.generation&&p.discovered&&!hasLiveCopy(s,p.speciesId)?btn('reseed:'+p.id,'Recover preserved seed · 12'):'',btn('tab:Plant-o-pedia','Plant-o-pedia'))+'</section>'
 }
-function library(){
+function dexEntries(){
+ const query=dexQuery[dexTab].trim().toLowerCase();
+ if(dexTab==="observed")return s.records.map((r,i)=>({r,i})).reverse().filter(({r})=>[r.name,r.common,r.family].some(v=>v?.toLowerCase().includes(query))).map(({r,i})=>
+  '<button class="dex-card" data-key="observed:'+i+'">'+(r.photo?'<img loading="lazy" src="'+esc(r.photo)+'" alt="">':r.line?'<canvas data-plant-thumb="'+esc(r.line)+'" aria-hidden="true"></canvas>':'<div class="specimen-placeholder"><svg><use href="#leaf"/></svg></div>')+'<b>'+esc(r.common||r.name)+'</b>'+(r.common?'<span>'+esc(r.name)+'</span>':'')+'</button>');
  const found=new Map<string,Spec>();
  for(const p of Object.values(s.plants))if(p.generation&&p.discovered&&(!found.has(p.speciesId)||p.origin==="cross"))found.set(p.speciesId,p);
- const entries=[...found.values()].reverse().filter(p=>p.name.toLowerCase().includes(journalQuery.toLowerCase())||p.id===journalQuery);
- const pages=Math.max(1,Math.ceil(entries.length/24));journalPage=Math.min(journalPage,pages-1);
- return '<h2>Hybrid encyclopedia · '+found.size+'</h2><p>Only grown, discovered hybrids appear here. All crosses are fictional.</p>'+
- '<label>Search hybrids<input id="journal-search" type="search" value="'+esc(journalQuery)+'" placeholder="Name or plant ID"></label>'+
- (entries.length?entries.slice(journalPage*24,(journalPage+1)*24).map(p=>line(esc(p.name)+' · G'+p.generation+(p.g.effects.length?' · '+esc(p.g.effects.join(", ")):""),btn("inspect:"+p.id,"View"))).join(''):'<p>No matching discoveries yet.</p>')+
- (pages>1?row(journalPage>0?btn("journal-prev","Previous"):"","<span>Page "+(journalPage+1)+" of "+pages+"</span>",journalPage+1<pages?btn("journal-next","Next"):""):"")+fieldJournal();
+ return [...found.values()].sort((p,q)=>(q.discoveredAt??0)-(p.discoveredAt??0)||Number(q.id.slice(1))-Number(p.id.slice(1))).filter(p=>p.name.toLowerCase().includes(query)).map(p=>
+ '<button class="dex-card" data-key="inspect:'+esc(p.id)+'"><canvas data-plant-thumb="'+esc(p.id)+'" aria-hidden="true"></canvas><b>'+esc(p.name)+'</b><span>'+esc(p.g.rarity)+'</span></button>');
+}
+function dexResults(){
+ const entries=dexEntries(),pages=Math.max(1,Math.ceil(entries.length/24));journalPage=Math.min(journalPage,pages-1);
+ return (entries.length?'<div class="dex-grid">'+entries.slice(journalPage*24,(journalPage+1)*24).join("")+'</div>':'<p class="dex-empty">No '+(dexQuery[dexTab]?'matching plants':dexTab==="hybrids"?'discovered hybrids yet':'observed plants yet')+'.</p>')+
+ (pages>1?row(journalPage>0?btn("journal-prev","Previous"):"",journalPage+1<pages?btn("journal-next","Next"):""):"");
+}
+function library(){
+ return '<h2>Plant-o-pedia</h2><div class="dex-tabs" role="group" aria-label="Plant categories">'+btn("dex-tab:hybrids","Hybrids",dexTab==="hybrids")+btn("dex-tab:observed","Observed",dexTab==="observed")+'</div><input id="journal-search" type="search" aria-label="Search '+dexTab+'" value="'+esc(dexQuery[dexTab])+'" placeholder="Search '+dexTab+'"><div id="dex-results">'+dexResults()+'</div>';
+}
+let thumbnailObserver:IntersectionObserver|undefined;
+function thumbnails(){
+ thumbnailObserver?.disconnect();
+ thumbnailObserver=new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){const c=e.target as HTMLCanvasElement,p=s.plants[c.dataset.plantThumb||""];if(p)specimenThumbnail(c,p.g);thumbnailObserver?.unobserve(c)}},{rootMargin:"140px"});
+ document.querySelectorAll<HTMLCanvasElement>("canvas[data-plant-thumb]").forEach(c=>thumbnailObserver!.observe(c));
 }
 function family(p:Spec){
  if(!p.discovered)return '<h2>Unrevealed hybrid seed</h2><p>Generation '+p.generation+' · '+esc(p.id)+'</p><p>Grow this seed to maturity to reveal its appearance, traits and mutations.</p>'+plantChoice(p)+tree(p);
@@ -187,95 +211,21 @@ function parentSummary(p:Spec,i:number){
  '<p>'+esc([p.g.form.body,p.g.form.stem,p.g.form.leaf+' leaves',p.g.form.petal+' flowers',p.g.form.fruit+' fruit'].join(' · '))+'</p>'+
  '<small>'+esc(p.g.effects.join(' · ')||'No mutations')+'</small>';
 }
-function garden() {
-  let x = s.plots[sel],
-    p = s.plants[x.id],
-    r = conditions(s, sel);
-  let left = "<small>Plot " + (sel + 1) + " · " + esc(x.habitat) + "</small>";
-  if (p) {
-    left +=
-      "<h2>" +
-      esc(p.name) +
-      "</h2>"+(p.generation&&p.discovered&&p.name==="Unnamed hybrid"?"<p><b>New discovery!</b> Your hybrid is mature. Name it to complete the encyclopedia entry.</p>":"")+"<p>" +
-      stages[stage(x)] +
-      " · " +
-      esc(p.mode) +
-      " · " +
-      (x.growth >= 1
-        ? "Ready"
-        : Math.ceil(((1 - x.growth) * p.minutes) / r.speed) + " min left") +
-      '</p><progress value="' +
-      x.growth +
-      '" max="1"></progress>' +
-      row(
-        x.growth >= 1
-          ? btn("harvest", "Harvest", true)
-          : btn("water", "Water", true),
-        stage(x) >= 3 ? btn("parent", "Breed") : "",
-        stage(x)>=3&&p.generation&&p.discovered?btn("inspect:"+p.id,"Name hybrid"):"",
-        stage(x)>=3?btn("propagate","Propagate · 2"):"",
-        btn("inspect:" + p.id, p.discovered?"Genetics":"Seed details"),
-        stage(x) >= 3
-          ? btn("whole", "Sell plant · " + unit(s, p, x.quality) * 2)
-          : "",
-      );
-  } else
-    left +=
-      "<h2>Plant a seed</h2>" +
-      drop(
-        "seedbag",
-        "Seed packets",
-        s.seeds.map((k) => [k, (s.plants[k].discovered?s.plants[k].name:"Unrevealed hybrid seed")+" · " + k]),
-        s.seeds.at(-1),
-      ) +
-      row(
-        s.seeds.length ? btn("plant", "Plant seed", true) : "",
-        btn("buy:0", "Free sunflower"),
-      );
-  let care =
-    "<small>Growing conditions</small><h2>" +
-    Math.round(x.water) +
-    "% water</h2><p>" +
-    esc(
-      [x.soil, x.compost ? "Composted" : "", ...r.tags]
-        .filter(Boolean)
-        .join(" · "),
-    ) +
-    "</p>" +
-    (p
-      ? "<p>Prefers " +
-        esc(p.soil) +
-        " · " +
-        esc(p.sun) +
-        " sun · " +
-        esc(p.water) +
-        " water · " +
-        r.speed.toFixed(2) +
-        "× growth</p>"
-      : "") +
-    row(
-      btn("water", "Water"),
-      !x.compost ? btn("fertilize", "Compost · 3") : "",
-      s.gear.includes("Watering cart") ? btn("batch", "Water all") : "",
-    ) +
-    drop("soil", "Soil", names(["loam", "sand", "clay"]), x.soil);
-  let right =
-    "<small>Seed box · " +
-    s.seeds.length +
-    "</small><h2>Recent packets</h2>" +
-    s.seeds
-      .slice(-3)
-      .reverse()
-      .map((k) => line(esc(s.plants[k].discovered?s.plants[k].name:"Unrevealed hybrid seed"), btn("inspect:" + k, "View " + k)))
-      .join("") +
-    "<p>Tap a plot to tend it. Cross mature plants before harvesting single-use crops.</p>";
-  // The market sells land only; harvested goods can still fund expansion.
-  const produce = s.batches.length ? '<hr><h2>Harvested produce</h2>'+
-    s.batches.map((batch,i)=>{
-      const plant=s.plants[batch.id], price=unit(s,plant,batch.q)*batch.n;
-      return line(esc(plant.name)+' × '+batch.n,btn('sell:'+i,'Sell · '+price.toLocaleString('en-US'),true))
-    }).join('') : '';
-  return grid(left, care, right) + produce;
+function garden(){
+ const x=s.plots[sel],p=s.plants[x.id],busy=p&&isBreeding(s,p.id);
+ let left="<small>Plot "+(sel+1)+"</small>";
+ if(p){
+  const percent=Math.max(1,Math.round(x.growth*100)),k=stage(x);
+  const phase=k===4?(p.g.organs.fruit.some(o=>o.shape!=="none")?"Fruiting":p.g.organs.flower.some(o=>o.shape!=="none")?"Flowering":"Mature"):["Seed","Sprout","Young","Mature"][k];
+  left+="<h2>"+esc(p.name)+"</h2><div class='growth-label'><b>"+percent+"%</b><span>"+phase+"</span></div><progress aria-label='Growth' value='"+percent+"' max='100'></progress>"+
+   (busy?"<p class='breeding-lock'>Breeding in progress</p>":"")+
+   row(!busy&&x.growth>=1?btn("harvest","Harvest",true):!busy&&x.growth<1?btn("water","Water",true):"",!busy&&stage(x)>=3?btn("parent","Breed"):"",
+    !busy&&stage(x)>=3&&p.generation&&p.discovered?btn("inspect:"+p.id,"Name hybrid"):"",
+    !busy&&stage(x)>=3?btn("propagate","Propagate (2)"):"",btn("inspect:"+p.id,p.discovered?"Genetics":"Seed details"),
+    !busy&&stage(x)>=3?btn("whole","Sell plant ("+unit(s,p,x.quality)*2+")"):"");
+ }else left+="<h2>Plant a seed</h2>"+(s.seeds.length?drop("seedbag","Choose seed",s.seeds.map(k=>[k,s.plants[k].discovered?s.plants[k].name:"Unrevealed hybrid seed"]),s.seeds.at(-1)):"")+row(s.seeds.length?btn("plant","Plant seed",true):"",btn("buy:0","Free sunflower"));
+ const produce=s.batches.length?'<details class="produce"><summary>Sell harvested produce</summary>'+s.batches.map((batch,i)=>{const plant=s.plants[batch.id],price=unit(s,plant,batch.q)*batch.n;return line(esc(plant.name)+' × '+batch.n,btn('sell:'+i,'Sell · '+price.toLocaleString('en-US'),true))}).join('')+'</details>':"";
+ return left+produce;
 }
 function breedingPanel(){
  const jobs=s.breedingJobs.map(j=>{
@@ -288,18 +238,14 @@ function breedingPanel(){
  (packets.length?'<h3>Ready seeds · '+packets.length+'</h3><p>Seeds are automatically saved. Choose a plot to grow and reveal one.</p>'+packets.slice(0,24).map(k=>line('Unrevealed G'+s.plants[k].generation+' seed · '+esc(k),btn('inspect:'+k,'Plant / save'))).join(''):'')+
  '</section>'+breed();
 }
-function matureOptions(){return s.plots.flatMap((v,i)=>v.id&&stage(v)>=3?[[i,(i+1)+" · G"+s.plants[v.id].generation+" · "+s.plants[v.id].name]]:[])}
 function breed(){
- const choices=matureOptions();
- if(!choices.length)return '<p>Grow a plant to maturity to begin. Self-crosses are allowed.</p>';
- if(!choices.some(([i])=>i===a))a=Number(choices[0][0]);
- if(!choices.some(([i])=>i===b))b=Number((choices.find(([i])=>i!==a)||choices[0])[0]);
+ if(a<0||b<0||!s.plots[a]?.id||!s.plots[b]?.id)return btn("pick-parents","Choose two mature plants",true);
  const p=s.plants[s.plots[a].id],q=s.plants[s.plots[b].id],f=forecast(p,q);
  const A=p.g.pairs[locus],B=q.g.pairs[locus];
  const table='<table class="punnett"><tr><th>A × B</th>'+B.map(t=>'<th>'+esc(t)+'</th>').join('')+'</tr>'+A.map(u=>'<tr><th>'+esc(u)+'</th>'+B.map(v=>'<td><b>'+esc(express(locus,[u,v]))+'</b><span>'+esc(u+' / '+v)+'</span><span>25%</span></td>').join('')+'</tr>').join('')+'</table>';
  const wait=Math.max(0,Math.ceil(Math.max(p.breedReadyAt,q.breedReadyAt)-s.time));
- const unavailable=wait>0||s.coins<f.cost||isBreeding(s,p.id)||isBreeding(s,q.id);
- return '<div class="parent-slots"><section>'+drop('A','Parent A',choices,a)+parentSummary(p,a)+'</section><section>'+drop('B','Parent B',choices,b)+parentSummary(q,b)+'</section></div>'+
+ const unavailable=stage(s.plots[a])<3||stage(s.plots[b])<3||wait>0||s.coins<f.cost||isBreeding(s,p.id)||isBreeding(s,q.id);
+ return btn('pick-parents','Change parents')+'<div class="parent-slots"><section><small>Parent A</small>'+parentSummary(p,a)+'</section><section><small>Parent B</small>'+parentSummary(q,b)+'</section></div>'+
  '<section class="breed-controls"><h3>Inheritance preview</h3>'+drop('locus','Trait',names(Object.keys(rules.dominance)),locus)+table+
  '<p>Principal expression: '+esc(Object.entries(f.odds[locus]).map(([k,n])=>k+' '+n+'%').join(' · '))+'</p><p>Both gametes can contribute visible organs. The square predicts the primary allele expression, not exact appearance.</p>'+
  '<details><summary>Blended trait ranges</summary>'+Object.entries(f.ranges).map(([k,[lo,hi]])=>line(esc(k),lo.toFixed(2)+' – '+hi.toFixed(2))).join('')+'<p>Small bounded genetic drift may extend these ranges.</p></details>'+
@@ -334,13 +280,30 @@ function updateLandSlider() {
   el("land-cost").textContent=cost.toLocaleString('en-US')+' coins';
   const purchase=el("land-custom-buy") as HTMLButtonElement;
   purchase.textContent='Buy '+landQty.toLocaleString('en-US')+' '+(landQty===1?'plot':'plots');
-  purchase.disabled=cost>s.coins;
+  purchase.disabled=cost>s.coins||landFrame!==0;
   document.querySelectorAll<HTMLButtonElement>(".land-preset").forEach(button=>
     button.setAttribute("aria-pressed", String(Number(button.dataset.key?.split(":")[1])===landQty)));
 }
+function animateLand(target:number){
+ cancelAnimationFrame(landFrame);landFrame=0;
+ const slider=field("land-quantity"),from=Number(slider.value),to=Math.min(Number(slider.max),Math.max(1,target));
+ if(matchMedia("(prefers-reduced-motion: reduce)").matches||from===to){slider.value=String(to);updateLandSlider();return;}
+ const start=performance.now();
+ function step(now:number){if(!slider.isConnected){landFrame=0;return;}const t=Math.min(1,(now-start)/420),ease=1-Math.pow(1-t,3);slider.value=String(Math.round(from+(to-from)*ease));landFrame=t<1?requestAnimationFrame(step):0;updateLandSlider();}
+ landFrame=requestAnimationFrame(step);updateLandSlider();
+}
+let modelStatus="Preparing scanner model", modelPreparing=false;
+async function prepareModel(){
+ if(!nativeAndroid?.request||modelPreparing)return;
+ modelPreparing=true;
+ try{await request("prepare","");modelStatus="Scanner model ready";}
+ catch{modelStatus="Scanner model download pending. Reopen with internet to retry.";}
+ finally{modelPreparing=false;el("model-status")?.replaceChildren(modelStatus);}
+}
+window.addEventListener("online",()=>void prepareModel());
 function settings() {
   return grid(
-    "<h2>Garden settings</h2>" +
+    "<h2>Garden settings</h2><p id=\"model-status\">"+esc(nativeAndroid?modelStatus:"Scanner model managed by server")+"</p>" +
       row(
         btn("sound", s.sound ? "Sound on" : "Sound off"),
         btn("export", "Export local save"),
@@ -369,68 +332,41 @@ function settings() {
           )
   );
 }
-function fieldJournal(){
- return '<hr><h2>Observed plants · '+s.records.length+'</h2>'+(s.records.length?s.records.map((r,i)=>
-   '<details><summary>'+esc(r.name)+' × '+r.count+'</summary>'+
-   (r.photo?'<img src="'+r.photo+'" alt="Observed plant">':'')+
-   '<p>'+esc(r.common||r.family||'')+' · '+esc(r.date.slice(0,10))+' · '+esc(r.source)+'</p>'+
-   (r.taxonomy?r.taxonomy.map((v,j)=>v?line(ranks[j],esc(v)):'').join(''):'')+
-   '<a target="_blank" rel="noopener noreferrer" href="https://powo.science.kew.org/results?q='+encodeURIComponent(r.name)+'">Check botanical information</a>'+
-   row(r.line?btn("inspect:"+r.line,"3D preview")+btn("line:"+i,"Seed · 12"):"",r.photo?btn("forget:"+i,"Remove saved photo"):"")+'</details>'
- ).join(''):'<p>Plants identified using the live scanner appear here.</p>');
+function observedInfo(){
+ const r=s.records[observedDetail];if(!r)return library();
+ return btn("tab:Plant-o-pedia","Back to Plant-o-pedia")+'<h2>'+esc(r.common||r.name)+'</h2>'+(r.common?'<p>'+esc(r.name)+'</p>':'')+
+ (r.photo?'<img src="'+esc(r.photo)+'" alt="Observed plant">':'')+'<p>'+esc(r.family)+' '+esc(r.date.slice(0,10))+'</p>'+
+ (r.taxonomy?r.taxonomy.map((v,j)=>v?line(ranks[j],esc(v)):'').join(''):'')+
+ '<p><a target="_blank" rel="noopener noreferrer" href="https://powo.science.kew.org/results?q='+encodeURIComponent(r.name)+'">Botanical information</a></p>'+
+ row(r.line?btn("inspect:"+r.line,"3D preview")+btn("line:"+observedDetail,"Seed · 12"):"",r.photo?btn("forget:"+observedDetail,"Remove saved photo"):"");
 }
-function render(anim = -1) {
-  header();
-  el("scan-launcher").setAttribute("aria-pressed", String(scanner.isOpen));
-  el("plots").hidden=tab==="Breed"||tab==="Details";
-  el("layout").hidden=tab==="Breed"||tab==="Details";
-  el("plots").innerHTML = s.plots
-    .map(
-      (x, i) =>
-        '<button class="' +
-        (i === sel ? "chosen" : "") +
-        '" data-key="plot:' +
-        i +
-        '">' +
-        (i + 1) +
-        "<span> · " +
-        (x.id
-          ? stage(x) === 4
-            ? "Ready"
-            : Math.round(x.growth * 100) + "%"
-          : "Empty") +
-        "</span></button>",
-    )
-    .join("");
-  document.querySelector("nav")!.innerHTML = tabs
-    .map((t) => btn("tab:" + t, t, t === tab))
-    .join("");
-  let previousBag = el("seedbag") && val("seedbag");
-  el("panel").innerHTML = visiting
-    ? "<h2>Visiting a garden</h2>" + btn("refresh", "Return to my garden")
-    : tab === "Details"
-      ? grid(
-          family(s.plants[inspect]),
-          (s.plants[inspect].discovered?"<h2>3D preview</h2><p>Drag the specimen above to rotate it.</p>":"<h2>Seed saved</h2><p>You can leave this screen and plant it later.</p>") +
-            btn("back", "Back to garden"),
-        )
-      : (
-          {
-            Garden: garden,
-            Breed: breedingPanel, Lines:library,
-            Market: market,
-            Settings: settings,
-          } as Record<string, () => string>
-        )[tab]();
-  if (previousBag && el("seedbag") && s.seeds.includes(previousBag))
-    field("seedbag").value = previousBag;
-  draw(
-    s,
-    sel,
-    Math.min(s.plots.length, Math.max(compact ? 5 : 10, Math.ceil(Math.sqrt(s.plots.length) * (compact ? 0.85 : 1.15)))),
-    anim,
-    tab==="Breed"&&matureOptions().length?[s.plots[a].id,s.plots[b].id]:tab==="Details"&&inspect&&s.plants[inspect]?.discovered?inspect:"",
-  );
+function render(anim=-1){
+ header();
+ document.body.dataset.picking=String(picking);
+ el("scan-launcher").setAttribute("aria-pressed", String(scanner.isOpen));
+ el("layout").hidden=tab==="Details"||tab==="Breed"&&!picking;
+ const navButton=(t:string)=>'<button data-key="tab:'+t+'" class="'+(t===tab||t==="Plant-o-pedia"&&(tab==="ObservedDetails"||tab==="Details")?"nav-active":"")+'">'+t+'</button>';
+ el("nav-left").innerHTML=tabs.slice(0,2).map(navButton).join("");
+ el("nav-right").innerHTML=tabs.slice(2).map(navButton).join("");
+ const picker=el("breed-picker");picker.hidden=!picking;
+ if(picking){
+  const first=pickerParents[0],p=first===undefined?null:s.plants[s.plots[first].id];
+  picker.innerHTML='<div class="picker-head">'+btn("cancel-picker","Cancel")+'<h2>Choose '+(p?"second parent":"first parent")+'</h2>'+btn("breed-jobs","Breeding jobs")+'</div><div class="picker-foot"><b>'+(p?esc(p.name)+" selected":"Select a mature plant")+'</b>'+(p?btn("self-cross","Use the same plant"):"")+'</div>';
+ }
+ let previousBag=el("seedbag")&&val("seedbag");
+ const previousSearch=document.activeElement?.id==="journal-search";
+ const panel=el("panel");
+ panel.innerHTML=visiting?"<h2>Visiting a garden</h2>"+btn("refresh","Return to my garden"):
+ tab==="Details"?family(s.plants[inspect])+btn("back","Back to garden"):
+ ({Garden:garden,Breed:breedingPanel,"Plant-o-pedia":library,ObservedDetails:observedInfo,Market:market,Settings:settings} as Record<string,()=>string>)[tab]();
+ if(previousBag&&el("seedbag")&&s.seeds.includes(previousBag))field("seedbag").value=previousBag;
+ if(previousSearch&&el("journal-search"))field("journal-search").focus();
+ thumbnails();
+ const showWorld=picking||tab==="Garden"||tab==="Details"||tab==="Breed"&&a>=0&&b>=0;
+ el("world").hidden=!showWorld;
+ if(showWorld)draw(s,sel,Math.min(s.plots.length,Math.max(compact?5:10,Math.ceil(Math.sqrt(s.plots.length)*(compact?.85:1.15)))),anim,
+ !picking&&tab==="Breed"&&a>=0&&b>=0&&s.plots[a]?.id&&s.plots[b]?.id?[s.plots[a].id,s.plots[b].id]:tab==="Details"&&inspect&&s.plants[inspect]?.discovered?inspect:"",
+ picking?{selected:pickerParents,eligible:s.plots.map((_,i)=>eligible(i))}:undefined);
 }
 /** Commit before acknowledging an action. A failed write must never leave
  * an uncommitted reward/spend visible as if it were saved. */
@@ -452,12 +388,12 @@ function endFeedback(success:boolean){
   const message=queuedToast;queuedToast="";
   if(success&&message)toast(message);
 }
-const safeWhenBroken=new Set(["tab","plot","back","inspect","journal-prev","journal-next","land-preset","export","import","reset"]);
+const safeWhenBroken=new Set(["tab","plot","back","inspect","journal-prev","journal-next","land-preset","export","import","reset","pick-parents","cancel-picker","breed-jobs","self-cross","parent","dex-tab","observed"]);
 const nativeAndroid=(window as any).PollenAndroid
 const pending=new Map<string,(r:any)=>void>();let seq=0
 ;(window as any).pollenReply=(id:string,r:any)=>{pending.get(id)?.(r);pending.delete(id)}
-;(window as any).pollenProgress=(msg:string)=>{if(scanner.isOpen)scanner.progress(msg);else{clearTimeout(timer);el("toast").textContent=msg}}
-;(window as any).pollenBack=()=>{if(scanner.isOpen){scanner.close();return}tab="Garden";inspect="";render()}
+;(window as any).pollenProgress=(msg:string)=>{if(scanner.isOpen)scanner.progress(msg);else{modelStatus=msg;el("model-status")?.replaceChildren(msg)}}
+;(window as any).pollenBack=()=>{if(scanner.isOpen){scanner.close();return}picking=false;tab="Garden";inspect="";render()}
 ;(window as any).pollenScannerBackground=()=>{if(scanner.isOpen)scanner.close();void checkpoint(false)}
 async function request(path: string, body: BodyInit, signal?:AbortSignal) {
  if(nativeAndroid){
@@ -488,12 +424,12 @@ const scanner=new LiveScanner({
  identify:(blob,signal)=>request(nativeAndroid||mode==="world"?"world":"identify",blob,signal),
  onOpen:()=>{
   document.body.dataset.scanning="true";
-  document.querySelectorAll<HTMLElement>("body>header,body>main,#scan-launcher").forEach(e=>e.inert=true);
+  document.querySelectorAll<HTMLElement>("body>header,body>main,body>nav").forEach(e=>e.inert=true);
   el("scan-launcher").setAttribute("aria-pressed","true");
  },
  onClose:()=>{
   delete document.body.dataset.scanning;
-  document.querySelectorAll<HTMLElement>("body>header,body>main,#scan-launcher").forEach(e=>e.inert=false);
+  document.querySelectorAll<HTMLElement>("body>header,body>main,body>nav").forEach(e=>e.inert=false);
   el("scan-launcher").setAttribute("aria-pressed","false");
   if(!document.hidden)el("scan-launcher").focus({preventScroll:true});
  },
@@ -568,14 +504,15 @@ async function run(key: string) {
       return;
     case "tab":
       if (!tabs.includes(arg) && arg !== "Settings") return;
+      if(arg==="Breed"){openPicker();return;}
+      picking=false; cancelAnimationFrame(landFrame);landFrame=0;
       tab = arg;
       inspect = "";
       break;
     case "land-preset": {
       const slider=el("land-quantity") as HTMLInputElement;
       if(!slider)return;
-      slider.value=arg;
-      updateLandSlider();
+      animateLand(Number(arg));
       return;
     }
     case "land": {
@@ -587,8 +524,14 @@ async function run(key: string) {
       toast("Purchased "+quantity.toLocaleString('en-US')+" "+(quantity===1?"plot":"plots"));
       break;
     }
+    case "pick-parents":openPicker();return;
+    case "cancel-picker":picking=false;tab="Garden";break;
+    case "breed-jobs":picking=false;a=b=-1;tab="Breed";break;
+    case "self-cross":if(!picking||!eligible(pickerParents[0]))return;a=b=pickerParents[0];picking=false;break;
+    case "dex-tab":dexTab=arg==="observed"?"observed":"hybrids";journalPage=0;break;
+    case "observed":observedDetail=n;tab="ObservedDetails";break;
     case "back":
-      tab = "Garden";
+      picking=false;tab = "Garden";
       break;
     case "journal-prev":journalPage=Math.max(0,journalPage-1);break;
     case "journal-next":journalPage++;break;
@@ -604,10 +547,7 @@ async function run(key: string) {
       window.scrollTo(0, 0);
       break;
     case "parent":
-      a = sel;
-      tab = "Breed";
-      inspect = "";
-      break;
+      openPicker(sel);return;
     case "sound":
       s.sound = !s.sound;
       break;
@@ -730,7 +670,7 @@ async function run(key: string) {
         : act(s, action, idx, target, b);
       if (child) {
         toast("Propagated seed saved");
-      } else if(k==="cross")toast("Breeding started. Your seed will be saved when ready.");
+      } else if(k==="cross"){a=b=-1;toast("Breeding started. Your seed will be saved when ready.");}
       else if (k === "harvest") toast("Harvest collected · sell from Garden");
       else if (k === "buy" || k === "line" || k==="reseed")
         toast("Seed added to your seed box");
@@ -761,8 +701,10 @@ el("layout").onclick = () => {
   compact = !compact;
   render();
 };
+document.addEventListener("pointerdown",e=>{if((e.target as HTMLElement).id==="land-quantity"&&landFrame){cancelAnimationFrame(landFrame);landFrame=0;updateLandSlider()}});
 document.addEventListener("input", (e) => {
-  if((e.target as HTMLElement).id==="land-quantity")updateLandSlider();
+  if((e.target as HTMLElement).id==="land-quantity"){cancelAnimationFrame(landFrame);landFrame=0;updateLandSlider();}
+  if((e.target as HTMLElement).id==="journal-search"){dexQuery[dexTab]=(e.target as HTMLInputElement).value;journalPage=0;el("dex-results").innerHTML=dexResults();thumbnails();}
 });
 document.addEventListener("change", async (e) => {
   let node = e.target as HTMLInputElement,
@@ -787,7 +729,7 @@ document.addEventListener("change", async (e) => {
       case "habitat":
         await run(node.id + ":" + v);
         return;
-      case "journal-search":journalQuery=v;journalPage=0;break;
+      case "journal-search":return;
       case "rate":
         sync(s);
         s.rate = +v;
@@ -827,7 +769,7 @@ async function init(){
     broken=true;rollback();toast("Cannot open or save garden. Reopen or restore a backup. Existing files were not reset.");
   }
   ready=true;render();
-  if(nativeAndroid){mode="world"}else if(location.protocol!=="file:"){
+  if(nativeAndroid){mode="world";void prepareModel()}else if(location.protocol!=="file:"){
     if("serviceWorker" in navigator&&!import.meta.env.DEV)navigator.serviceWorker.register("./sw.js").catch(()=>{});
     try{const config=await(await fetch("/api/mode")).json();mode=config.mode}catch{}
   }
@@ -846,7 +788,7 @@ async function checkpoint(refresh:boolean){
     if(s.stamp!==oldStamp)await persist();
     if(refresh&&!document.hidden&&!scanner.isOpen){
       const changed=s.plots.findIndex((b,i)=>stage(b)!==before[i]);
-      if(!document.activeElement?.matches("input,select,textarea")&&!document.querySelector("details[open]"))render(changed);
+      if(!landFrame&&!document.activeElement?.matches("input,select,textarea")&&!document.querySelector("details[open]"))render(changed);
       else header();
     }
   }catch(e){rollback();if(!document.hidden&&!scanner.isOpen)render();failure(e)}

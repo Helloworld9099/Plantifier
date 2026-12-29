@@ -29,3 +29,6 @@ unsigned-genomes.apk
 
 unsigned-autosave.apk
 autosave.dex
+
+unsigned-ui.apk
+ui-startup.dex
