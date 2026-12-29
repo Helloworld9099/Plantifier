@@ -24,3 +24,5 @@ new.apk
 
 unsigned-scanner.apk
 *.idsig
+
+unsigned-genomes.apk

@@ -4,11 +4,11 @@ import {
   cross,
   propagate,
   forecast,
-  spend,
+  realGenome, realId, migrateGenome, validateGenome, freeze,
 } from "./genetics";
 import data from "./balance.json";
 import rows from "./species.json";
-import genes from "./genes.json";
+
 import {canonicalTaxon} from "./families";
 export const { tools, decor, quests } = data;
 export const seasons = ["Spring", "Summer", "Autumn", "Winter"];
@@ -69,8 +69,10 @@ type Entry = {
   count: number;
   last: number;
 };
+export type BreedingJob = {id:string; parents:[string,string]; seed:number; startedAt:number; readyAt:number; cost:number};
 export type Garden = {
-  version: 2;
+  version: 3;
+  breedingJobs: BreedingJob[];
   stamp: number;
   time: number;
   coins: number;
@@ -93,21 +95,9 @@ export type Garden = {
 function id(s: Garden) {
   return "p" + ++s.seq;
 }
-function spec(i: number, uid: string): Spec {
-  let row = rows[i],
-    p = structuredClone(templates[i]);
-  p.id = p.g.id = uid;
-  p.g.seed = Number(uid.slice(1)) * 9871 + 321;
-  return {
-    ...p,
-    kind: i,
-    minutes: Number(row[21]),
-    price: data.prices[i],
-    mode: String(row[22]),
-    water: String(row[18]),
-    sun: String(row[19]),
-    soil: String(row[20]),
-  };
+function spec(i:number,uid:string):Spec {
+  const row=rows[i],p=templates[i];
+  return {...p,id:uid,g:realGenome(i,p.name,uid),kind:i,minutes:Number(row[21]),price:data.prices[i],mode:String(row[22]),water:String(row[18]),sun:String(row[19]),soil:String(row[20])};
 }
 function store(s: Garden, p: Spec) {
   s.plants[p.id] = p;
@@ -130,7 +120,8 @@ function plant(s: Garden, b: Plot, key: string) {
 }
 export function fresh(stamp = Date.now()): Garden {
   let s: Garden = {
-    version: 2,
+    version: 3,
+    breedingJobs: [],
     stamp,
     time: 0,
     coins: 100,
@@ -251,6 +242,7 @@ export function conditions(s: Garden, i: number) {
 }
 function harvest(s: Garden, b: Plot) {
   check(b.id && b.growth >= 1, "Wait for flowering");
+  check(!isBreeding(s,b.id),"Wait for breeding to finish");
   let p = s.plants[b.id],
     q = Math.max(0.4, Math.min(1.4, b.quality)),
     n = Math.round(p.g.values.yield);
@@ -271,13 +263,16 @@ function harvest(s: Garden, b: Plot) {
   }
 }
 export function tick(s: Garden, minutes: number) {
+  if(!Number.isFinite(minutes)||minutes<0)throw Error("Invalid elapsed time");
   let end = s.time + Math.min(minutes, 525600);
   while (s.time < end) {
+    finishBreeding(s);
     let dt = Math.min(end - s.time, 360 - (s.time % 360));
+    for(const j of s.breedingJobs)if(j.readyAt>s.time)dt=Math.min(dt,j.readyAt-s.time);
     let bot = s.gear.includes("Harvest bot");
     if (bot)
       for (let b of s.plots)
-        if (b.id && b.growth >= 1 && !s.plants[b.id].generation) harvest(s, b);
+        if (b.id && b.growth >= 1 && !s.plants[b.id].generation && !isBreeding(s,b.id)) harvest(s, b);
     const drain = (b: Plot, p: Spec) =>
       (p.water === "low" ? 0.27 : 0.55) / p.g.values.durability;
     const irrigated = (b: Plot) =>
@@ -312,11 +307,13 @@ export function tick(s: Garden, minutes: number) {
       if (Math.abs(b.water - 15) < 1e-8) b.water = 15;
       for (let point of [0.35, 0.75, 1])
         if (Math.abs(b.growth - point) < 1e-9) b.growth = point;
-      if (b.growth >= 1 && s.gear.includes("Harvest bot") && !p.generation)
+      if(stage(b)>=3&&p.generation&&!p.discovered){p.discovered=true;s.points+=5;}
+      if (b.growth >= 1 && s.gear.includes("Harvest bot") && !p.generation && !isBreeding(s,b.id))
         harvest(s, b);
     });
     s.time += dt;
   }
+  finishBreeding(s);
 }
 export function sync(s: Garden, stamp = Date.now()) {
   if (stamp > s.stamp) {
@@ -332,7 +329,7 @@ export function unit(s: Garden, p: Spec, q: number) {
       p.price *
         p.g.values.value *
         q *
-        (1 + 0.18 * p.g.effects.length) *
+        (1 + 0.12 * p.g.effects.length + (p.g.rarity==="rare"?.15:p.g.rarity==="uncommon"?.08:0)) *
         (p.kind === demand(s) ? 1.35 : 1) *
         Math.min(1.4, Math.sqrt(4 / p.g.values.yield)),
     ),
@@ -400,18 +397,8 @@ export function observe(
     let p = spec(kind, id(s));
     p.name = name;
     p.taxon = name;
-    if (shape) {
-      let v = p.g.values,
-        clamp = (k: keyof typeof v, f: number) =>
-          Math.max(genes.bounds[k][0], Math.min(genes.bounds[k][1], v[k] * f));
-      v.height = clamp("height", 0.75 + 0.25 * Math.min(shape.aspect, 2));
-      v.leafSize = clamp("leafSize", 0.8 + 0.45 * shape.coverage);
-      v.flowerSize = clamp("flowerSize", 0.85 + 0.55 * shape.colorShare);
-      v.thickness = clamp("thickness", 0.9 + 0.21 * shape.coverage);
-    }
-    p.g.colors = p.g.colors.map((fallback, i) =>
-      /^#[0-9a-f]{6}$/i.test(colors[i] ?? "") ? colors[i] : fallback,
-    );
+    p.speciesId = realId(name);
+    p.g = realGenome(kind,name,p.id,{colors,shape,family});
     line = store(s, p);
   }
   s.records.push({
@@ -448,18 +435,18 @@ export function act(
   arg = "",
   extra = 0,
   seed = Math.floor(Math.random() * 4294967296),
-  force = "",
 ) {
   let b = s.plots[i],
     p = b && s.plants[b.id],
     uid: string;
   switch (key) {
     case "reseed": {
-      const line=s.plants[arg]
-      check(line?.origin==="stable","Stabilize a line first")
-      pay(s,24)
-      store(s,{...line,...propagate(line,id(s),false),name:line.name})
-      break
+      const line=s.plants[arg];
+      check(line?.generation&&line.discovered,"Choose a discovered hybrid");
+      check(!hasLiveCopy(s,line.speciesId),"A live copy already exists. Propagate it in the garden.");
+      pay(s,12);
+      store(s,{...line,...propagate(line,id(s)),name:line.name});
+      break;
     }
     case "line": {
       let r = s.records[i];
@@ -555,6 +542,7 @@ export function act(
       break;
     case "whole":
       check(p && stage(b) >= 3);
+      check(!isBreeding(s,p.id),"Wait for breeding to finish");
       s.coins += unit(s, p, b.quality) * 2;
       b.id = "";
       b.growth = b.quality = 0;
@@ -583,43 +571,33 @@ export function act(
     case "name":
       check(
         Object.hasOwn(s.plants, arg) &&
-          s.plants[arg].generation &&
+          s.plants[arg].generation && s.plants[arg].discovered &&
           validName(String(extra)),
       );
-      s.plants[arg].name = String(extra);
+      for(const copy of Object.values(s.plants))if(copy.speciesId===s.plants[arg].speciesId)copy.name=String(extra);
       break;
-    case "cross":
-    case "clone":
-    case "stable": {
-      check(p && stage(b) >= 3, "Select mature plants");
-      let other = s.plots[extra],
-        q = other && s.plants[other.id],
-        isCross = key === "cross";
-      if (isCross)
-        check(
-          q && stage(other) >= 3 && other !== b,
-          "Choose two mature plants",
-        );
-      let cost = isCross ? forecast(p, q).cost : key === "stable" ? 2 : 1;
-      check(
-        !b.ready && (!isCross || !other.ready),
-        "Pollen is replenishing. Wait or advance time.",
-      );
-      spend(isCross ? [b, other] : [b], cost, s.time * 60000);
-      for (let x of isCross ? [b, other] : [b])
-        x.ready = s.time + cost * (s.gear.includes("Breeding lab") ? 2 : 5);
-      uid = id(s);
-      let child = isCross
-        ? cross(p, q, uid, seed, force)
-        : propagate(p, uid, key === "stable");
-      if (isCross) s.counts[1]++;
-      const {taxon: parentTaxon, ...parentSpec} = p;
-      store(s, {
-        ...(isCross ? parentSpec : p),
-        ...child,
-        minutes: isCross ? (p.minutes + q.minutes) / 2 : p.minutes,
-        price: isCross ? (p.price + q.price) / 2 : p.price,
-      });
+    case "cross": {
+      check(p&&stage(b)>=3,"Select a mature parent");
+      const other=s.plots[extra],q=other&&s.plants[other.id];
+      check(q&&stage(other)>=3,"Select two mature parents (self-cross is allowed)");
+      check(p.breedReadyAt<=s.time&&q.breedReadyAt<=s.time&&!isBreeding(s,p.id)&&!isBreeding(s,q.id),"Parents are resting");
+      const f=forecast(p,q);
+      // Validate all prerequisites before spending or allocating any IDs.
+      check(Number.isInteger(seed)&&seed>=0&&seed<=0xffffffff,"Invalid breeding seed");
+      pay(s,f.cost);
+      uid=id(s);
+      const job:BreedingJob={id:uid,parents:[p.id,q.id],seed:seed>>>0,startedAt:s.time,readyAt:s.time+f.minutes,cost:f.cost};
+      s.breedingJobs.push(job);
+      for(const x of new Set([p,q]))x.breedReadyAt=job.readyAt+f.cooldown;
+      return ""; // no offspring/recipe exposed until the job completes
+    }
+    case "clone": {
+      check(p&&stage(b)>=3,"Select a mature plant");
+      check(p.discovered,"Grow the hybrid to maturity first");
+      check(p.breedReadyAt<=s.time&&!isBreeding(s,p.id),"Parent is resting");
+      // Propagation is a renewable, exact copy; never edits an existing genome.
+      pay(s,2);p.breedReadyAt=s.time+3;
+      uid=id(s);store(s,{...p,...propagate(p,uid),name:p.name});
       return uid;
     }
     default:
@@ -627,91 +605,70 @@ export function act(
   }
   return "";
 }
-export function decode(raw: string): Garden {
-  let s: Garden = JSON.parse(raw);
-  check(
-    s.version === 2 &&
-      Number.isSafeInteger(s.seq) &&
-      s.seq >= 0 &&
-      s.plots.length >= 10 &&
-      s.plots.length <= MAX_PLOTS &&
-      Number.isFinite(s.stamp) &&
-      Number.isFinite(s.coins) &&
-      s.coins >= 0 &&
-      Number.isFinite(s.time) &&
-      s.time >= 0 &&
-      s.time < 1e9 &&
-      [1, 10, 60].includes(s.rate),
-    "Invalid garden version or clock",
-  );
-  for (let [k, p] of Object.entries(s.plants)) {
-    check(
-      /^p\d+$/.test(k) &&
-        k === p.id &&
-        p.g.version === 1 &&
-        Number.isInteger(p.kind) &&
-        rows[p.kind] &&
-        Number.isFinite(p.minutes) &&
-        p.minutes >= 1 &&
-        p.minutes <= 10000 &&
-        p.g.colors.length === 3 &&
-        p.g.colors.every((c) => /^#[0-9a-f]{6}$/i.test(c)) &&
-        p.parents.every((a) => !a || Object.hasOwn(s.plants, a)),
-    );
-    if(p.taxon!==undefined)check(typeof p.taxon==="string"&&validTaxon(p.taxon))
-    if(p.g.speciesPair!==undefined)check(Array.isArray(p.g.speciesPair)&&p.g.speciesPair.length===2&&p.g.speciesPair.every(x=>typeof x==="string"&&validTaxon(x))&&p.g.speciesPair[0]<=p.g.speciesPair[1])
-    if(p.g.parentTraits!==undefined){
-      check(Array.isArray(p.g.parentTraits)&&p.g.parentTraits.length===2)
-      for(const parent of p.g.parentTraits){
-        check(parent&&Array.isArray(parent.colors)&&parent.colors.length===3&&parent.colors.every(c=>/^#[0-9a-f]{6}$/i.test(c)))
-        for(const locus of Object.keys(genes.dominance) as (keyof typeof genes.dominance)[])
-          check(genes.dominance[locus].includes(parent[locus]))
-      }
-    }
-    if(p.g.crest){const c=p.g.crest;check(Number.isInteger(c.rank)&&c.rank>=1&&c.rank<=4&&Number.isInteger(c.style)&&c.style>=0&&c.style<4&&Number.isInteger(c.count)&&c.count>=4&&c.count<=12&&/^#[0-9a-f]{6}$/i.test(c.color))}
-    for (let k of Object.keys(genes.bounds) as (keyof typeof genes.bounds)[]) {
-      let [lo, hi] = genes.bounds[k];
-      check(
-        Number.isFinite(p.g.values[k]) &&
-          p.g.values[k] >= lo &&
-          p.g.values[k] <= hi,
-      );
-    }
-    for (let k of Object.keys(
-      genes.dominance,
-    ) as (keyof typeof genes.dominance)[])
-      check(
-        genes.dominance[k].includes(p.g.form[k]) &&
-          p.g.pairs[k].every((a) => genes.dominance[k].includes(a)),
-      );
+export function hasLiveCopy(s:Garden,speciesId:string){
+ return s.seeds.some(k=>s.plants[k]?.speciesId===speciesId)||s.plots.some(b=>s.plants[b.id]?.speciesId===speciesId);
+}
+export function isBreeding(s:Garden,plantId:string){
+ return s.breedingJobs.some(j=>j.parents.includes(plantId));
+}
+function finishBreeding(s:Garden){
+ // Jobs and inventory share one atomic save. Reserved event ID is also the
+ // offspring ID, making settlement idempotent on reload/retry.
+ const pending:BreedingJob[]=[];
+ for(const j of s.breedingJobs){
+  if(j.readyAt>s.time){pending.push(j);continue}
+  if(s.plants[j.id])continue;
+  const a=s.plants[j.parents[0]],b=s.plants[j.parents[1]];
+  const child=cross(a,b,j.id,j.seed);
+  const v=child.g.values;
+  const spec:Spec={...child,kind:child.g.form.body===b.g.form.body?b.kind:a.kind,
+   minutes:v.growthMinutes,price:Math.max(3,Math.min(12,(a.price+b.price)/2)),
+   mode:v.regrowth<.25?"single":v.regrowth<.75?"multiple":"regrowing",
+   water:v.durability>1.25?"low":"medium",sun:a.sun===b.sun?a.sun:"full",soil:a.soil===b.soil?a.soil:"loam"};
+  store(s,spec);s.counts[1]++;
+ }
+ s.breedingJobs=pending;
+}
+export function decode(raw:string):Garden{
+ const s:any=JSON.parse(raw);
+ check(s&&[2,3].includes(s.version)&&Number.isSafeInteger(s.seq)&&s.seq>=0&&Array.isArray(s.plots)&&s.plots.length>=10&&s.plots.length<=MAX_PLOTS&&Number.isFinite(s.stamp)&&Number.isFinite(s.coins)&&s.coins>=0&&Number.isFinite(s.time)&&s.time>=0&&s.time<1e9&&[1,10,60].includes(s.rate)
+ &&s.plants&&typeof s.plants==="object"&&Array.isArray(s.seeds)&&Array.isArray(s.records)&&Array.isArray(s.batches)&&Array.isArray(s.gear)&&Array.isArray(s.claimed)&&Array.isArray(s.orders)&&Array.isArray(s.counts)&&s.counts.length===4,"Invalid garden version or clock");
+ const legacy=s.version===2;
+ if(legacy){
+  for(const r of s.records){const p=s.plants[r.line];if(p&&p.generation===0&&!p.taxon&&validTaxon(r.name))p.taxon=r.name}
+  for(const p of Object.values(s.plants) as any[]){
+   p.speciesId=p.generation?"hybrid:legacy:"+p.g.id:p.taxon?realId(p.taxon):templates[p.kind]?.speciesId??realId(p.name);
+   p.discovered=true;p.breedReadyAt=0;p.legacy=true;
+   p.g=migrateGenome(p.g,p.kind,p.taxon||p.name,p.id,!p.generation);
   }
-  for (let b of s.plots)
-    check(
-      Number.isFinite(b.water) &&
-        Number.isFinite(b.quality) &&
-        Number.isFinite(b.growth) &&
-        b.growth >= 0 &&
-        b.growth <= 1 &&
-        (!b.id || Object.hasOwn(s.plants, b.id)),
-    );
-  for (let k of s.seeds) check(Object.hasOwn(s.plants, k));
-  for (let x of s.batches)
-    check(Object.hasOwn(s.plants, x.id) && Number.isFinite(x.n) && x.n > 0);
-  for (let r of s.records){
-    check(!r.photo || /^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(r.photo));
-    if(r.common!==undefined)check(typeof r.common==="string"&&r.common.length<=240);
-    if(r.taxonomy!==undefined)check(Array.isArray(r.taxonomy)&&r.taxonomy.length===7&&r.taxonomy.every(v=>v===null||typeof v==="string"&&v.length<=240));
-  }
-  // Upgrade old discovery founders without changing previously collected hybrids.
-  for(const r of s.records){
-    const p=s.plants[r.line]
-    if(p&&p.generation===0&&!p.taxon&&validTaxon(r.name))p.taxon=r.name
-  }
-  check(
-    Array.isArray(s.gear) &&
-      Array.isArray(s.claimed) &&
-      Array.isArray(s.orders) &&
-      s.counts.length === 4,
-  );
-  return s;
+  for(const b of s.plots)if(b.id&&s.plants[b.id])s.plants[b.id].breedReadyAt=Math.max(0,Number(b.ready)||0);
+  s.breedingJobs=[];s.version=3;
+ }
+ check(Array.isArray(s.breedingJobs));
+ let highest=0;
+ for(const [k,p] of Object.entries(s.plants) as [string,Spec][]){
+  check(/^p\d+$/.test(k)&&k===p.id&&Number.isSafeInteger(Number(k.slice(1)))&&typeof p.name==="string"&&p.name.length<=240&&typeof p.speciesId==="string"&&/^(real|hybrid):/.test(p.speciesId)&&p.speciesId.length<=300&&typeof p.discovered==="boolean"&&Number.isFinite(p.breedReadyAt)&&p.breedReadyAt>=0&&Number.isSafeInteger(p.generation)&&p.generation>=0&&Number.isInteger(p.kind)&&rows[p.kind]&&Number.isFinite(p.minutes)&&p.minutes>=1&&p.minutes<=240&&Number.isFinite(p.price)&&p.price>=1&&p.price<=12&&validateGenome(p.g)&&Array.isArray(p.parents)&&p.parents.length===2&&p.parents.every(a=>a===null||Object.hasOwn(s.plants,a)&&Number(a.slice(1))<Number(k.slice(1))),"Invalid plant genome or lineage");
+  if(p.taxon!==undefined)check(typeof p.taxon==="string"&&validTaxon(p.taxon));
+  freeze(p.g);highest=Math.max(highest,Number(k.slice(1)));
+ }
+ const active=new Set<string>();
+ for(const b of s.plots){
+  check(Number.isFinite(b.water)&&Number.isFinite(b.quality)&&Number.isFinite(b.growth)&&b.growth>=0&&b.growth<=1&&(!b.id||Object.hasOwn(s.plants,b.id)&&!active.has(b.id)));
+  if(b.id)active.add(b.id);
+ }
+ for(const k of s.seeds){check(Object.hasOwn(s.plants,k)&&!active.has(k),"Duplicate plant or seed");active.add(k)}
+ for(const x of s.batches)check(Object.hasOwn(s.plants,x.id)&&Number.isFinite(x.n)&&x.n>0);
+ const jobIds=new Set<string>(),busy=new Set<string>();
+ for(const j of s.breedingJobs as BreedingJob[]){
+  check(/^p\d+$/.test(j.id)&&!jobIds.has(j.id)&&!Object.hasOwn(s.plants,j.id)&&Number.isSafeInteger(Number(j.id.slice(1)))&&Array.isArray(j.parents)&&j.parents.length===2&&j.parents.every(k=>Object.hasOwn(s.plants,k)&&active.has(k)&&!busy.has(k)&&Number(k.slice(1))<Number(j.id.slice(1)))&&Number.isInteger(j.seed)&&j.seed>=0&&j.seed<=0xffffffff&&Number.isFinite(j.startedAt)&&j.startedAt>=0&&j.startedAt<=s.time&&Number.isFinite(j.readyAt)&&j.readyAt>j.startedAt&&[4,8].includes(j.cost),"Invalid breeding job");
+  for(const k of j.parents)busy.add(k);highest=Math.max(highest,Number(j.id.slice(1)));jobIds.add(j.id);
+ }
+ check(s.seq>=highest,"Invalid ID sequence");
+ for(const r of s.records){
+  check(!r.photo||/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(r.photo));
+  if(r.common!==undefined)check(typeof r.common==="string"&&r.common.length<=240);
+  if(r.taxonomy!==undefined)check(Array.isArray(r.taxonomy)&&r.taxonomy.length===7&&r.taxonomy.every((v:any)=>v===null||typeof v==="string"&&v.length<=240));
+ }
+ finishBreeding(s);
+ return s;
 }

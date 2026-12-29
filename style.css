@@ -480,3 +480,17 @@ body[data-scanning="true"] > header,body[data-scanning="true"] > main,body[data-
 #scan-confirm { background:#b7eb8d;color:#183721;flex:1; }
 #scan-review-error { color:#ffd2c2; }
 @media(max-height:600px){.scan-target{top:38%;width:min(50vw,29vh)}.scan-bottom{padding-top:4px}.scan-actions{min-height:52px}#scan-capture{height:54px;width:54px}#scan-guide{min-height:0;margin-bottom:4px}#scan-meter{margin:6px 0}}
+
+/* Genome bench: two equal parent cards align with the two live 3D previews. */
+.parent-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+.parent-slots section,.breed-controls,.breeding-status{background:var(--paper);padding:14px;border-radius:15px;border:1px solid #dce5d6;min-width:0}
+.parent-slots h3,.breed-controls h3,.breeding-status h3{margin:9px 0 5px;font-size:1rem}
+.parent-slots select{width:100%;min-width:0;padding:9px}
+.parent-slots p{margin:6px 0;font-size:.89rem;overflow-wrap:anywhere}
+.trait-swatches{display:flex;gap:5px;margin:8px 0}.trait-swatches i,.gene-chip i{display:inline-block;width:17px;height:17px;border:1px solid #0002;border-radius:5px}
+.breed-controls{max-width:760px;margin:0 auto}.breeding-status{margin-bottom:10px}.breeding-job{padding:10px 0;border-bottom:1px solid #dce5d6}.breeding-job progress{width:100%}
+.breeding-cost{margin:14px 0;padding:10px 0;border-top:1px solid #dce5d6}.breed-start{width:100%}.breed-start:disabled{opacity:.5;cursor:not-allowed}
+.punnett{table-layout:fixed;width:100%}.punnett td,.punnett th{overflow-wrap:anywhere}.gene-chip{display:inline-flex;align-items:center;gap:4px;margin:2px 4px;font-size:.85rem}
+@media(max-width:480px){.parent-slots section{padding:9px}.parent-slots label{font-size:.84rem}.parent-slots select{font-size:.8rem}}
+
+#plots[hidden],#layout[hidden]{display:none!important}

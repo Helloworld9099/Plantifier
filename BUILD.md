@@ -1,30 +1,33 @@
-# Pollen 2.7 Discovery
-Use Node 22+, npm ci, npm test and npm run build. Open dist/index.html for a local game. For the UI smoke test install Python Playwright and set the Chromium executable path in mobile.py.
-This repository contains the game source and Android repackaging scripts. The original 2.8 repackager is retained as `pack.py`. The current 2.9 live-scanner build uses `pack.sh`, the authorized Pollen-2.8-Plantifier.apk, Node 22+, Java, Python 3, Apktool, apksigner, and the existing app signing key. See the Live scanner section below. Keep signing files private.
-No model weights, native Java sources, private signing files or hosted backend are included. For the optional server use the worldwide 2.2 package for large data files. The Android build runs local games.
-The journal only indexes completed crosses. It counts named forms separately from individual genomes. Distinct combinations of traits can share a journal entry. The family tree preserves the actual parents. No demo or predicted routes are displayed.
+# Plantifier / Pollen 3.0 — Genome breeding
 
+## Build and test
 
-## Worldwide G1 hybrid identities
-All identified or catalog-confirmed plants can receive a breedable game seed (Automatic template). The 350,364-name catalog includes 335,853 image-indexed names and 14,511 manual lookup names. Crosses are generated lazily for any two mature plants, including two separate individuals of the same species. The full pair key stores exact canonical taxon names, not a lossy template index or hash; legacy template families remain compatible with older saves. The journal counts discovered worldwide G1 pairs separately from the original 480 template forms. These are fictional hybrids, not biological predictions. The full worldwide model and index are not included in this source archive.
+Node 22+, `npm ci`, `npm test`, `npm run build`. Open dist/index.html in a browser for local gameplay. The camera needs the local recognition server or the native Android bridge. To run the mobile browser regression: install Python Playwright and run `CHROMIUM_EXECUTABLE=/path/to/chromium python3 mobile.py`.
 
-The bottom Scan camera button opens the existing Discover panel and requests the rear camera/file chooser where supported; users can also select a photo. No new camera permission is requested until the user taps it.
+Android package: use the authorized Pollen-2.9-LiveScanner.apk, Python 3, Java and apksigner, with the existing app signing key. The native 2.9 camera shell, offline recognition data, permissions and application ID remain unchanged; versionCode 30 / versionName 3.0 are set by pack.py. Keep signing files private.
 
+```sh
+BASE_APK=/path/to/Pollen-2.9-LiveScanner.apk \
+APK_OUT=/path/to/Pollen-3.0-Genomes.apk \
+APKSIGNER_JAR=/path/to/apksigner.jar \
+SIGNING_KEY=/path/to/signing.p12 \
+SIGNING_PASS_FILE=/path/to/pass bash pack.sh
+```
 
-## Land-only market
-The five tabs are Garden, Breed, Lines, Discover and Market. The market offers one live custom quantity slider for all remaining plots, with 1, 5, 10 and 100 quick-select buttons beneath it (1,000 maximum total). Pricing follows five-plot bands, preserving the old five-plot price when starting from a multiple of five. Direct harvested-produce sales are now in the Garden panel so players can still earn expansion coins. The original design, goals and multiplayer backend data are retained for existing save compatibility, but those screens are no longer exposed.
+No model weights or private signing files are included in source. For the optional recognition server use the worldwide package and install-world.mjs. The original 2.9 native patch is preserved under android/ for recovery.
 
+## Genome design
+- Every species has an exact canonical taxon key. Every offspring has a reserved individual ID, a stable fictional species ID, immutable version-2 genome, two actual parent IDs, generation and discovery state. Clones retain species/genome identity. An individual's name and cooldown are separate from the genome.
+- Diploid shape/structure/pattern/arrangement/texture alleles are inherited one from each parent. The dominance table determines primary expression and Punnett probabilities. Both transmitted organ modules can express independent shapes/colors; quantitative traits are bounded blends with small symmetric drift. Mutation rolls: 2.5% same body, 8% distinct body; dominant effect transmission and a two-effect cap. Effects are glow, crystal, metallic and patterned. Rarity reflects novel combinations and mutation expression, with capped sale multipliers. No generation-based power bonuses.
+- The game stores only discovered species, existing plants and the jobs that players start. Any catalog pair is allowed, including self-cross, hybrid × real, and hybrid × hybrid. There is no generation limit or predefined recipe index. The 350,364 names in the supplied image/manual catalogs imply 61,377,641,430 unordered pairs including self-crosses (computed, not materialized).
+- Breeding costs 4/8 coins, lasts 4/8 game minutes and parents rest a further 6/12 game minutes. While the job is active, parents cannot be harvested or sold. Seed settlement occurs once at a reserved ID. Seeds are concealed until planted and grown to maturity; players name them and inspect lineage. The original garden clock and offline advancement apply. Propagation costs 2; archived hybrids whose last copy was sold can be recovered for 12 coins. A free sunflower packet prevents economic lockout.
+- Modular renderer places leaves, flowers and fruit at actual stem/branch positions, using stable seeded geometry, two inherited organ modules, branching and size parameters. Body/stem combinations include weeping branches, pads, vines, trees, herbs, ferns and grasses. Garden models are width-capped per plot. Parent previews use the same 3D geometry side by side; WebGL-unavailable devices get a static software projection of the same geometry.
 
-Hybrid appearance blends inherited dimensions and pigmentation. New hybrid genomes retain both immediate parents' visual forms and palettes; the dominant genes shape the main body while secondary leaf, petal and fruit traits and parental colors appear in the model. The plant detail screen lists the inherited features. Unknown species use an editable neutral template rather than a random body type. The breeding simulation is fictional, not a prediction of actual cross compatibility.
+## Botanical data versus simulation
+The bundled catalog has species names and family metadata, not complete morphology for every species. Real starter/scan models use documented species/genus traits where available, taxonomic visual proxies for other plants and optional image palette/silhouette hints. Missing factual information is explicitly unknown. Game geometry, normalized colors, size, growth, harvest, value, and all hybrid genetics are simulations, not real botanical facts or physical cross-compatibility. See BOTANY.md.
 
+## Saves
+Version 2 saves are migrated to garden schema 3 and genome schema 2. Names, seeds, land, currency, plant IDs, actual parents and observations are retained; old crests/fixed recipe collections are retired, so previous hybrid geometry is updated rather than pixel-identical. Old journal entries are preserved as discovered legacy hybrids. Saved jobs, plant cooldowns, currency and seed inventory reside in one IndexedDB transaction. Invalid duplicate seeds, cyclic lineage and invalid jobs are rejected.
 
-## Live scanner (2.9)
-The camera icon opens a rear-facing video stream, with no Discover tab or image upload. Frames are processed one at a time with no inference queue. The seven ranks require scored candidate agreement and consistent frames; rapid subject changes and low-quality frames invalidate stale results. The BioCLIP cosine score is a similarity, not calibrated probability. Thresholds are conservative engineering defaults; photo-based field validation is still required. The plant-only model cannot independently prove that an arbitrary scene contains a plant. Mock/manual outputs cannot award seeds.
-
-Family classification data: GBIF Secretariat, GBIF Backbone Taxonomy (DOI https://doi.org/10.48580/d477p; CC BY 4.0 https://creativecommons.org/licenses/by/4.0/), dataset `d7dddbf4-2cf0-4f39-9b2a-bb099caae36c`, accepted FAMILY records for kingdom Plantae, queried 2026-12-29 through https://api.gbif.org/v1/species/search . `taxonomy.json` maps the 1,041 nonblank catalog families to their actual classification. `taxonomy-genus-fallback.json` maps only unambiguous genera derived from the supplied catalog. Missing placement remains unfilled. Real plant details contain the model's taxon/common name and classification, without invented biological facts.
-
-To rebuild the native live-camera shell, use the authorized 2.8 APK and Apktool 2.9+:
-`python3 android/live-camera-patch.py --base /path/to/Pollen-2.8-Plantifier.apk --apktool /path/to/apktool.jar --out unsigned-scanner.apk`
-Then sign with the existing 2.8 test signing key (or a new key, with reinstall/data migration). The full workflow is `BASE_APK=/path/to/Pollen-2.8-Plantifier.apk APKTOOL_JAR=/path/to/apktool.jar APKSIGNER_JAR=/path/to/apksigner.jar SIGNING_KEY=/path/to/signing.p12 SIGNING_PASS_FILE=/path/to/pass bash pack.sh`. The patch restricts WebView video permission to the secure app origin and requests only CAMERA, never microphone. It preserves model assets and handles Android background lifecycle. Native build requires real-device camera and field-model testing.
-
-Browser smoke tests use a synthetic camera and recorded-style recognition fixtures, not field observations. Run `npm test`, `npm run build`, and `CHROMIUM_EXECUTABLE=/path/to/chromium python3 mobile.py`.
+## Scanner and market
+The 2.9 live scanner, seven confidence-ranked taxonomic stages, capture confirmation and camera lifecycle remain intact. No Discover or upload page. See TAXONOMY.md for GBIF attribution. The local model's similarity values are not calibrated probabilities. The land-only Market keeps the custom quantity slider and 1/5/10/100 shortcuts. The native app still requires physical device testing; browser fixture tests cannot verify phone camera accuracy or native installation.

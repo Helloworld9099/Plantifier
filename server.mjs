@@ -4,7 +4,7 @@ import { randomBytes, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { coverage, search } from "./worldwide.mjs";
 import { identify } from "./identify.mjs";
-import { fresh, act, sync } from "./game.ts";
+import { fresh, act, sync, decode } from "./game.ts";
 const db = new DatabaseSync(process.env.DB || "pollen.sqlite");
 db.exec(
   'CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY, token TEXT UNIQUE, garden TEXT, public INTEGER DEFAULT 0, offer TEXT DEFAULT "", want INTEGER DEFAULT 0)'.replace(
@@ -38,7 +38,7 @@ function online(a) {
   }
   me = sql("SELECT * FROM accounts WHERE token=?").get(hash(token || ""));
   if (!me) throw Error("Invalid garden access code");
-  let s = JSON.parse(me.garden);
+  let s = decode(me.garden);
   sync(s);
   let visit = null,
     child = "";
@@ -73,7 +73,7 @@ function online(a) {
   else if (a.op === "trade" || a.op === "visit") {
     let other = sql("SELECT * FROM accounts WHERE id=?").get(a.id);
     check(other && other.id !== me.id);
-    let o = JSON.parse(other.garden);
+    let o = decode(other.garden);
     sync(o);
     if (a.op === "visit") {
       check(other.public);

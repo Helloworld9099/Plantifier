@@ -177,7 +177,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
   let sun = new T.DirectionalLight(0xfff2cd, 2.05);
   sun.position.set(-5, 12, 6);
   scene.add(sun);
-  let preview = false;
+  let preview = false, comparison=false;
   let pts: T.Vector3[] = [],
     plants: T.Group[] = [],
     angle = -0.085,
@@ -196,7 +196,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
     let a = w / h,
       k =
         (preview
-          ? Math.max(2.37, 1.8 / a)
+          ? Math.max(2.37, (comparison?3.25:1.8) / a)
           : Math.max((W + 1.5) / a, D * 0.7 + 2.1)) / zoom;
     Object.assign(cam, { left: -k * a, right: k * a, top: k, bottom: -k });
     cam.position.set(0, 49, 61);
@@ -268,13 +268,14 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
     if (document.body.dataset.scanning==="true") return;
     if (t - last < (pointers.size ? 16 : 48)) return;
     last = t;
-    world.rotation.y = angle;
+    world.rotation.y = comparison?0:angle;
     origin
       .copy(pts[focus] || new V())
       .applyAxisAngle(new V(0, 1, 0), angle)
       .multiplyScalar(-Math.min(1, Math.max(0, (zoom - 1) * 1.6)));
     world.position.set(origin.x, -1.02, origin.z);
     plants.forEach((p, i) => {
+      p.rotation.y=comparison?angle:0;
       p.rotation.z = reduced ? 0 : 0.023 * Math.sin(i * 7 + t * 0.0016);
       p.scale.setScalar(
         p.userData.size *
@@ -290,7 +291,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
     sel: number,
     cols: number,
     animate = -1,
-    previewId = "",
+    previewId: string|string[] = "",
   ) => {
     world.traverse((x) => {
       if (x instanceof T.InstancedMesh) {
@@ -299,16 +300,21 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
       }
     });
     world.clear();
-    if (preview !== !!previewId) {
+    if (preview !== !!previewId || comparison!==Array.isArray(previewId)) {
       angle = -0.085;
       zoom = 1;
     }
     preview = !!previewId;
+    comparison=Array.isArray(previewId);
     if (preview) {
-      let p = model(s.plants[previewId].g);
-      p.userData.size = 1;
-      world.add(island(), p);
-      plants = [p];
+      const ids=Array.isArray(previewId)?previewId:[previewId];
+      plants=[];
+      ids.forEach((id,index)=>{
+        const p=model(s.plants[id].g),ground=island();
+        const x=comparison?(index===0?-1.5:1.5):0;
+        p.position.x=ground.position.x=x;
+        p.userData.size=1;world.add(ground,p);plants.push(p);
+      });
       pts = [];
       focus = 0;
       start = performance.now();
@@ -353,7 +359,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
               new V(j, 0.6, 0),
             );
         finish();
-      } else p = model(g, k === 4);
+      } else p = model(g, k >= 3);
       p.children
         .filter((o) => o instanceof T.PointLight)
         .forEach((o) => {
@@ -361,6 +367,8 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void) {
         });
       p.position.copy(pts[i]);
       p.userData.size = [0.75, 1, 0.45, 0.73, 0.85][k];
+      const bounds=new T.Box3().setFromObject(p),size=bounds.getSize(new V());
+      if(k>=2)p.userData.size=Math.min(p.userData.size,1.77/Math.max(size.x,size.z,.01));
       world.add(p);
       plants[i] = p;
     });

@@ -1,24 +1,23 @@
 {
   "dominance": {
-    "body": ["herb", "succulent", "shrub", "vine", "tree"],
-    "leaf": ["heart", "oval", "needle", "lobed", "pad"],
-    "petal": ["ray", "round", "bell", "spike", "none"],
-    "fruit": ["berry", "cluster", "apple", "pear", "none"],
-    "pattern": ["dots", "veins", "plain"]
+    "body": ["tree","succulent","vine","fern","grass","shrub","herb"],
+    "stem": ["weeping","segmented","twining","woody","rosette","upright"],
+    "leaf": ["lobed","heart","needle","oval","pad","frond","blade","none"],
+    "petal": ["ray","spike","bell","round","none"],
+    "fruit": ["berry","cluster","apple","pear","none"],
+    "pattern": ["striped","dots","veins","plain"],
+    "arrangement": ["opposite","whorled","alternate","basal"],
+    "texture": ["ribbed","dotted","smooth"]
   },
   "bounds": {
-    "height": [0.55, 2.5],
-    "thickness": [0.65, 1.6],
-    "branching": [1, 7],
-    "leafSize": [0.55, 1.45],
-    "flowerSize": [0.4, 1.4],
-    "yield": [1, 8],
-    "speed": [0.6, 1.65],
-    "durability": [0.5, 1.5],
-    "value": [0.7, 1.8]
+    "height":[0.55,2.5], "thickness":[0.65,1.6], "branching":[1,7],
+    "leafSize":[0.55,1.45], "flowerSize":[0.4,1.4], "petalCount":[4,24],
+    "fruitSize":[0.55,1.6], "yield":[1,8], "speed":[0.6,1.65],
+    "durability":[0.5,1.5], "value":[0.7,1.8], "growthMinutes":[25,240],
+    "regrowth":[0,1]
   },
-  "effects": ["glow", "metallic", "crystal", "woody"],
-  "near": 0.05,
-  "far": 0.18,
-  "drift": 0.12
+  "effects":["glow","metallic","crystal","patterned"],
+  "near":0.025,
+  "far":0.08,
+  "drift":0.12
 }

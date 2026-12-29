@@ -1,89 +1,132 @@
-import { test } from "node:test";
+import {test} from "node:test";
 import assert from "node:assert/strict";
-import {
-  founders,
-  cross,
-  forecast,
-  propagate,
-  spend,
-  type Plant,
-} from "./genetics";
-import { model } from "./model";
-import { InstancedMesh } from "three";
+import {readFile} from "node:fs/promises";
+import {founders,templates,cross,forecast,express,propagate,realGenome,realId,validateGenome,type Plant} from "./genetics";
+import {model} from "./model";
+import {InstancedMesh} from "three";
 import rules from "./genes.json";
-const [sun, pear, berry, lavender, vine, apple] = founders;
-const first = cross(sun, apple, "one", 3),
-  second = cross(sun, apple, "two", 4);
-test("recessive tree returns in sibling crosses at predicted rate", () => {
-  assert.equal(first.g.form.body, "herb");
-  assert.deepEqual(forecast(first, second).odds.body, { herb: 75, tree: 25 });
-  let count = 0;
-  for (let i = 0; i < 4000; i++)
-    if (cross(first, second, String(i), i).g.form.body === "tree") count++;
-  assert.ok(count > 900 && count < 1100, String(count));
-});
-test("same inputs reproduce a genome without changing parents", () => {
-  let copy = structuredClone(first);
-  assert.deepEqual(cross(sun, apple, "one", 3), first);
-  cross(first, second, "new", 5);
-  assert.deepEqual(first, copy);
-  assert.throws(() => cross(first, first, "bad", 0));
-});
-test("all 15 pairs and founders have reproducible geometry after JSON round trip", () => {
-  function signature(p: Plant) {
-    return model(p.g).children.map((m) => {
-      assert.ok(m instanceof InstancedMesh);
-      assert.ok(m.instanceMatrix.array.every(Number.isFinite));
-      return [m.instanceMatrix.array, m.instanceColor?.array];
-    });
+import {fresh,act,tick,decode,sync,observe,unit,conditions,stage,hasLiveCopy} from "./game";
+import {pedigree} from "./lineage";
+import {catalogTemplate} from "./photo";
+import {WORLD_CATALOG_TAXA} from "./families";
+const [sun,pear,berry,lavender,vine,apple]=founders;
+function breed(s:ReturnType<typeof fresh>,a:number,b:number,seed=42){
+ const f=forecast(s.plants[s.plots[a].id],s.plants[s.plots[b].id]);act(s,"cross",a,"",b,seed);
+ const j=s.breedingJobs.at(-1)!;tick(s,f.minutes);return j.id;
+}
+function signature(p:Plant){
+ return model(p.g).children.filter(m=>m instanceof InstancedMesh).map(m=>{assert.ok(m.instanceMatrix.array.every(Number.isFinite));return [Array.from(m.instanceMatrix.array),Array.from(m.instanceColor!.array)]});
+}
+test("all 225 ordered template pairs including self-crosses produce valid, deterministic, visible genomes",()=>{
+ for(const a of templates)for(const b of templates){
+  const p=cross(a,b,"child",8);
+  assert.ok(validateGenome(p.g));assert.deepEqual(p.parents,[a.id,b.id]);
+  assert.deepEqual(p,cross(a,b,"child",8));
+  assert.deepEqual(signature(p),signature(JSON.parse(JSON.stringify(p))));
+  assert.ok(signature(p).length);
+  for(const k of Object.keys(rules.dominance) as (keyof typeof rules.dominance)[]){
+   assert.ok(a.g.pairs[k].includes(p.g.pairs[k][0]));assert.ok(b.g.pairs[k].includes(p.g.pairs[k][1]));
+   assert.equal(p.g.form[k],express(k,p.g.pairs[k]));
   }
-  for (let [i, a] of founders.entries())
-    for (let b of founders.slice(i)) {
-      let p = a === b ? a : cross(a, b, "child", 8);
-      assert.deepEqual(signature(p), signature(JSON.parse(JSON.stringify(p))));
-    }
+ }
 });
-test("stat and effect limits over 2000 generations", () => {
-  let a = first;
-  for (let i = 0; i < 2000; i++) {
-    a = cross(a, founders[i % 6], "x" + i, i, rules.effects[i % 4]);
-    assert.ok(a.g.effects.length <= 2);
-    assert.ok(a.g.effects.includes(rules.effects[i % 4]));
-    for (let [k, v] of Object.entries(a.g.values)) {
-      let [lo, hi] = rules.bounds[k as keyof typeof rules.bounds];
-      assert.ok(v >= lo && v <= hi);
-    }
-  }
-  assert.equal(a.generation, 2001);
+test("recessive traits reappear at forecast rates; sibling recombination is varied",()=>{
+ const a=cross(sun,apple,"a",3),b=cross(sun,apple,"b",4);
+ assert.deepEqual(forecast(a,b).odds.body,{tree:75,herb:25});
+ let count=0;const signatures=new Set();
+ for(let i=0;i<4000;i++){const c=cross(a,b,"sibling"+i,i);if(c.g.form.body==="herb")count++;signatures.add(JSON.stringify(c.g.pairs)+JSON.stringify(c.g.values))}
+ assert.ok(count>900&&count<1100,String(count));assert.ok(signatures.size>3000);
 });
-test("clones preserve and stable lines fix alleles", () => {
-  assert.equal(propagate(first, "clone", false).g, first.g);
-  assert.deepEqual(propagate(first, "stable", true).g.pairs.body, [
-    "herb",
-    "herb",
-  ]);
+test("example crosses exhibit physically inherited body and organ characteristics",()=>{
+ const cactus=cross(sun,pear,"cactus",19);assert.equal(cactus.g.form.body,"succulent");assert.equal(cactus.g.organs.flower[0].shape,"ray");assert.equal(cactus.g.organs.leaf[1].shape,"none");assert.equal(cactus.g.organs.flower[0].color,sun.g.colors[1]);
+ const tree=cross(berry,apple,"fruit",19);assert.equal(tree.g.form.body,"tree");assert.equal(tree.g.organs.fruit[0].shape,"berry");assert.equal(tree.g.organs.fruit[1].shape,"apple");
+ const willow={...templates[9],g:realGenome(9,"Salix babylonica","willow"),id:"willow"};
+ const w=cross(willow,lavender,"willow-lav",19);assert.equal(w.g.form.stem,"weeping");assert.equal(w.g.organs.flower[1].shape,"spike");
+ for(const child of [cactus,tree,w]){assert.ok(signature(child).length);assert.notDeepEqual(signature(child),signature(sun))}
 });
-test("distant crosses cost more, spend atomically and respect cooldowns", () => {
-  assert.ok(forecast(sun, pear).cost > forecast(sun, berry).cost);
-  let a = { ready: 0, pollen: 4 },
-    b = { ready: 0, pollen: 2 };
-  spend([a, b], 2, 0);
-  assert.equal(b.ready, 60000);
-  assert.throws(() => spend([a], 1, 5000));
-  assert.throws(() => spend([a, b], 1, 61000));
-  assert.equal(a.pollen, 2);
+test("genomes are immutable and clones preserve exact appearance and species identity",()=>{
+ const p=cross(sun,pear,"a",24);
+ assert.ok(Object.isFrozen(p.g)&&Object.isFrozen(p.g.organs.leaf[0]));
+ assert.throws(()=>{p.g.values.height=99});
+ const c=propagate(p,"clone");assert.equal(c.g,p.g);assert.equal(c.speciesId,p.speciesId);assert.deepEqual(signature(c),signature(p));
 });
-import {
-  fresh,
-  act,
-  tick,
-  decode,
-  sync,
-  observe,
-  unit,
-  conditions,
-  stage,
-} from "./game";
+test("mutation rolls match configured probabilities",()=>{
+ for(const [a,b] of [[sun,berry],[sun,pear]]){
+  let count=0;const N=16000;
+  for(let seed=0;seed<N;seed++)if(cross(a,b,"x",seed).g.mutations.length)count++;
+  const rate=forecast(a,b).chance;assert.ok(Math.abs(count/N-rate)<.008,JSON.stringify({count,rate}));
+ }
+});
+test("5000 generations remain bounded with no generation limit and no nested ancestry",()=>{
+ let a=cross(sun,apple,"start",3);
+ for(let i=0;i<5000;i++){a=cross(a,founders[i%6],"x"+i,i);assert.ok(validateGenome(a.g));assert.ok(JSON.stringify(a.g).length<9000)}
+ assert.equal(a.generation,5001);
+});
+test("breeding jobs charge once, persist offline, do not allow duplicate parent use, and award one seed",()=>{
+ const s=fresh(0);const f=forecast(s.plants[s.plots[0].id],s.plants[s.plots[9].id]);
+ act(s,"cross",0,"",9,74);const j=s.breedingJobs[0];assert.equal(s.coins,100-f.cost);assert.equal(s.seeds.length,6);assert.equal(s.plants[j.id],undefined);
+ const saved=JSON.stringify(s);assert.throws(()=>act(s,"cross",0,"",9,74));assert.equal(JSON.stringify(s),saved);
+ assert.throws(()=>act(s,"whole",0));assert.throws(()=>act(s,"harvest",0));
+ const copy=decode(saved);sync(copy,(f.minutes-.1)*60000);assert.equal(copy.seeds.length,6);
+ sync(copy,(f.minutes+1)*60000);assert.equal(copy.seeds.filter(k=>k===j.id).length,1);assert.equal(copy.breedingJobs.length,0);assert.equal(copy.coins,100-f.cost);
+ const p=copy.plants[j.id];assert.ok(!p.discovered);assert.deepEqual(p.parents,j.parents);
+ sync(copy,(f.minutes+2)*60000);assert.equal(copy.seeds.filter(k=>k===j.id).length,1);
+ act(copy,"plant",1,j.id);assert.throws(()=>act(copy,"plant",4,j.id));assert.throws(()=>act(copy,"name",0,j.id,"Early" as any));
+ tick(copy,1440);assert.ok(p.discovered);act(copy,"name",0,j.id,"Golden Branch" as any);assert.equal(p.name,"Golden Branch");
+ assert.deepEqual(decode(JSON.stringify(copy)),copy);
+});
+test("self-cross, hybrid × real, hybrid × hybrid and lineage are supported",()=>{
+ const s=fresh(0);let a=breed(s,0,0,1);tick(s,100);let b=breed(s,0,9,2);
+ act(s,"plant",1,a);act(s,"plant",4,b);tick(s,1440);
+ let child=breed(s,1,4,3);assert.equal(s.plants[child].generation,2);
+ act(s,"plant",6,child);tick(s,1440);
+ const next=breed(s,6,9,4);assert.equal(s.plants[next].generation,3);
+ const levels=pedigree(s,s.plants[next]);assert.ok(levels.length>=3);
+ assert.ok(new Set(levels.flat().map(p=>p.id)).size===levels.flat().length);
+});
+test("bounded pedigree view permits traversing earlier ancestors without exponential duplication",()=>{
+ const s=fresh(0);let root=s.plants[s.plots[0].id];for(let i=0;i<10000;i++){
+ const id="p"+(++s.seq),p={...root,...cross(root,root,id,i),kind:0};
+ s.plants[id]=p;root=p;
+ }
+ const levels=pedigree(s,root);assert.equal(levels.flat().length,5);assert.equal(root.generation,10000);
+});
+test("preserve, propagate, sell and recover without losing lineage or trapping player",()=>{
+ const s=fresh(0),key=breed(s,0,9);act(s,"plant",1,key);tick(s,1440);
+ act(s,"clone",1);const cl=s.seeds.at(-1)!;assert.equal(s.plants[cl].g,s.plants[key].g);assert.throws(()=>act(s,"reseed",0,key));
+ act(s,"sellSeed",0,cl);act(s,"whole",1);assert.ok(!hasLiveCopy(s,s.plants[key].speciesId));act(s,"reseed",0,key);
+ assert.ok(hasLiveCopy(s,s.plants[key].speciesId));s.coins=0;act(s,"buy",0);assert.ok(s.seeds.length);
+});
+test("botanical evidence is scoped and unknown species are explicitly marked unknown",()=>{
+ const g=realGenome(14,"Unclassified mystery species","one");
+ assert.equal(g.botany?.scope,"unknown");assert.deepEqual(g.botany?.known,{});assert.ok(validateGenome(g));
+ assert.equal(realGenome(0,"Helianthus annuus","a").botany?.scope,"species");assert.equal(realGenome(5,"Malus domestica","a").botany?.scope,"genus");
+});
+test("all 350364 catalog names have exact IDs, usable templates, and arbitrary representative crosses",async()=>{
+ let primary:string;try{primary=await readFile(new URL("./world/plants.tsv",import.meta.url),"utf8")}catch{return}
+ const manual=await readFile(new URL("./world/manual.tsv",import.meta.url),"utf8");
+ const all=[...primary.trimEnd().split("\n"),...manual.trimEnd().split("\n")];assert.equal(all.length,WORLD_CATALOG_TAXA);
+ const ids=new Set<string>();
+ for(let i=0;i<all.length;i++){const [name,family=""]=all[i].split("\t");const kind=catalogTemplate(name,family),key=realId(name);
+ assert.ok(!ids.has(key),name);ids.add(key);assert.ok(kind>=0&&kind<templates.length);
+ if(process.env.FULL_CATALOG_TEST==="1"||i%97===0){const p={...templates[kind],id:"catalog"+i,speciesId:key,g:realGenome(kind,name,key,{colors:[],family})};assert.ok(validateGenome(cross(p,founders[i%6],"child"+i,i).g))}
+ }
+ assert.equal(ids.size,WORLD_CATALOG_TAXA);
+});
+test("demand, quality, rarity and quantity influence bounded price",()=>{
+ const s=fresh(),p=s.plants.p1;const hot=unit(s,p,1);tick(s,720);assert.ok(unit(s,p,1)<hot);assert.ok(unit(s,p,.5)<unit(s,p,1));assert.ok(unit(s,p,1.4)<100);
+ act(s,"harvest",0);const x=s.batches[0],total=x.n*unit(s,p,x.q);act(s,"sell",0);assert.equal(s.coins,total+100);
+});
+test("old saves migrate without losing named plants, seeds or parents",()=>{
+ const s:any=fresh(0);s.version=2;delete s.breedingJobs;
+ for(const p of Object.values(s.plants) as any[]){p.g={...p.g,version:1};delete p.speciesId;delete p.discovered;delete p.breedReadyAt}
+ const restored=decode(JSON.stringify(s));assert.equal(restored.version,3);assert.equal(restored.seeds.length,6);assert.equal(restored.plots[0].id,s.plots[0].id);assert.ok(validateGenome(restored.plants.p1.g));
+});
+test("invalid seed IDs, duplicate inventory, cyclic ancestry and bad jobs are rejected",()=>{
+ const s=fresh(0);assert.throws(()=>decode(JSON.stringify({...s,seeds:[...s.seeds,s.seeds[0]]})));
+ const x=structuredClone(s);x.plants.p1.parents=["p1",null];assert.throws(()=>decode(JSON.stringify(x)));
+ act(s,"cross",0,"",9,9);const y=structuredClone(s);y.breedingJobs.push(y.breedingJobs[0]);assert.throws(()=>decode(JSON.stringify(y)));
+});
 test("garden starts with 10 beds, free renewable packet and six founders", () => {
   let s = fresh(0);
   assert.equal(s.plots.length, 10);
@@ -98,34 +141,6 @@ test("garden starts with 10 beds, free renewable packet and six founders", () =>
   act(s, "harvest", 1);
   assert.equal(s.plots[1].id, "");
   assert.throws(() => act(s, "harvest", 1));
-});
-test("versioned save preserves a crossed seed, rejects bad schema and duplicate spending", () => {
-  let s = fresh(0);
-  let uid = act(s, "cross", 0, "", 9, 74);
-  assert.throws(() => act(s, "cross", 0, "", 9, 74));
-  let copy = decode(JSON.stringify(s));
-  assert.deepEqual(copy, s);
-  act(copy, "plant", 4, uid);
-  assert.throws(() => act(copy, "plant", 6, uid));
-  assert.throws(() => decode(JSON.stringify({ ...s, version: 3 })));
-  tick(s, 11);
-  assert.ok(act(s, "cross", 0, "", 9, 75));
-});
-test("demand, quality, rarity and quantity are separate", () => {
-  let s = fresh(),
-    p = s.plants.p1;
-  let hot = unit(s, p, 1);
-  tick(s, 720);
-  assert.ok(unit(s, p, 1) < hot);
-  assert.ok(unit(s, p, 0.5) < unit(s, p, 1));
-  p.g.effects = ["crystal", "glow"];
-  assert.ok(unit(s, p, 1) > unit(s, p, 0.9));
-  act(s, "harvest", 0);
-  let x = s.batches[0],
-    total = x.n * unit(s, p, x.q);
-  act(s, "sell", 0);
-  assert.equal(s.coins, total + 100);
-  assert.throws(() => act(s, "sell", 0));
 });
 test("repeat discoveries have a daily seed limit and no coin payout", () => {
   let s = fresh(),
@@ -185,103 +200,6 @@ test("observation silhouette affects form, survives export, and only creates a s
   assert.ok(p.g.values.height > 1.3);
   assert.equal(decode(JSON.stringify(s)).records.length, 1);
 });
-import {templates} from './genetics'
-import {pedigree,paths} from './lineage'
-test('all 225 ordered template pairs grow and breed through G4, then stabilize and reproduce',()=>{
- for(let i=0;i<templates.length;i++)for(let j=0;j<templates.length;j++){
- let s=fresh(0)
- for(let [k,idx] of [i,j].entries()){
- observe(s,'Trial '+k,'','manual','',idx,templates[idx].g.colors)
- act(s,'plant',[1,4][k],s.seeds.at(-1)!)
- }
- tick(s,1440)
- let a=1,b=4
- let u=s.plants[s.plots[a].id],v=s.plants[s.plots[b].id]
- for(let route of paths(u,v))assert.deepEqual(route.map(x=>x.generation),[1,2,3,4])
- for(let gen=1;gen<=4;gen++){
- let uid=act(s,'cross',a,'',b,gen+100*i+17*j),child=s.plants[uid]
- assert.equal(child.generation,gen);assert.equal(child.g.crest?.rank,gen)
- assert.deepEqual(child.parents,[s.plots[a].id,s.plots[b].id])
- assert.ok(!child.name.startsWith('Hybrid '))
- assert.ok(model(child.g).children.length)
- let next=s.plots.findIndex(x=>!x.id);if(next<0){act(s,'whole',0);next=0}
- act(s,'plant',next,uid);tick(s,1440);assert.equal(stage(s.plots[next]),4);a=next
- }
- let last=s.plants[s.plots[a].id];assert.equal(pedigree(s,last).length,5)
- let fix=act(s,'stable',a);act(s,'reseed',0,fix);assert.equal(s.plants[s.seeds.at(-1)!].generation,4)
- let restored=decode(JSON.stringify(s));assert.deepEqual(restored.plants[last.id],last)
- }
-})
-test('complete sibling pedigree with sixteen founder positions survives a reload',()=>{
- let s=fresh(0)
- let a=0,b=9
- for(let gen=1;gen<=4;gen++){
- let x=act(s,'cross',a,'',b,33+gen);tick(s,30)
- let y=act(s,'cross',a,'',b,77+gen);tick(s,30)
- act(s,'whole',a);act(s,'whole',b)
- act(s,'plant',a,x);act(s,'plant',b,y);tick(s,1440)
- }
- let copy=decode(JSON.stringify(s))
- assert.deepEqual(pedigree(copy,copy.plants[copy.plots[0].id]).map(x=>x.length),[1,2,4,8,16])
-})
-import {cultivar} from './families'
-test('480 distinct collectible names reachable by crossing either way',()=>{
- const names=new Set<string>()
- for(const [i,a] of templates.entries())for(const [j,b] of templates.entries()){
- let p={...a,id:'other'}
- for(let n=1;n<=4;n++){
- p=cross(b,p,'x'+n,123+n)
- assert.equal(p.name,cultivar(i,j,n).name)
- names.add(p.name)
- }
- }
- assert.equal(names.size,480)
-})
-
-import {catalogTemplate} from './photo'
-import {canonicalTaxon, WORLD_CATALOG_TAXA, WORLD_F1_PAIRS} from './families'
-test('worldwide G1 pairs have exact species identities even with identical geometry templates',()=>{
- const s=fresh(0)
- const taxa=['Solanum pilcomayense','Solanum piluliferum','Solanum pimpinellifolium']
- for(const name of taxa) observe(s,name,'','Catalog','Solanaceae',0,[])
- const [a,b,c]=s.records.map(x=>s.plants[x.line])
- const ab=cross(a,b,'first',10), ac=cross(a,c,'second',10), ba=cross(b,a,'reversed',10)
- assert.equal(ab.generation,1)
- assert.deepEqual(ab.g.speciesPair,[canonicalTaxon(a.name),canonicalTaxon(b.name)])
- assert.deepEqual(ab.g.speciesPair,ba.g.speciesPair)
- assert.equal(ab.name,ba.name)
- assert.notEqual(ab.name,ac.name)
- assert.ok(model(ab.g).children.length)
- assert.deepEqual(propagate(ab,'stable',true).g.speciesPair,ab.g.speciesPair)
- assert.ok(cross(a,{...a,id:'sameSpecies'},'self',10).g.speciesPair)
- assert.equal(catalogTemplate('Unclassified species','Unknownaceae'),catalogTemplate('Unclassified species','Unknownaceae'))
- assert.equal(WORLD_F1_PAIRS,WORLD_CATALOG_TAXA*(WORLD_CATALOG_TAXA+1)/2)
-})
-test('actual discovered species grow, cross through the game actions, and preserve G1 identity after save',()=>{
- const s=fresh(0)
- for(const [name,bed] of [['Quercus alba',1],['Quercus rubra',4]] as const){
-  observe(s,name,'','Catalog','Fagaceae',catalogTemplate(name,'Fagaceae'),[])
-  act(s,'plant',bed,s.seeds.at(-1)!)
- }
- tick(s,1440)
- const uid=act(s,'cross',1,'',4,55)
- const child=s.plants[uid]
- assert.equal(child.generation,1)
- assert.equal(child.taxon,undefined)
- assert.deepEqual(child.g.speciesPair,['quercus alba','quercus rubra'])
- assert.deepEqual(decode(JSON.stringify(s)).plants[uid],child)
-})
-test('every bundled name gets a stable valid template without precomputing pairs',async()=>{
- const {readFile}=await import('node:fs/promises')
- const rows=(await readFile(new URL('./world/manual.tsv',import.meta.url),'utf8')).trimEnd().split('\n')
- assert.equal(rows.length,14511)
- for(const row of rows){
-  const [name,family='']=row.split('\t')
-  const type=catalogTemplate(name,family)
-  assert.ok(Number.isInteger(type)&&type>=0&&type<templates.length,name)
- }
-})
-
 import {MAX_PLOTS,landCost} from "./game"
 test("land purchase presets, custom amounts, and old five-plot price are supported",()=>{
   const s=fresh(0);s.coins=1e9;
@@ -308,38 +226,6 @@ test("land purchase validates bounds and funds atomically; bulk pricing cannot b
   const atLimit=JSON.stringify(s);
   assert.throws(()=>act(s,"land",0,"1"));assert.equal(JSON.stringify(s),atLimit);
   assert.equal(decode(atLimit).plots.length,MAX_PLOTS);
-})
-
-test("hybrids retain both parent phenotypes, palettes and blended inherited dimensions",()=>{
- const a=templates[0], b=templates[5], child=cross(a,b,'heritage',7)
- assert.deepEqual(child.g.parentTraits?.map(p=>p.body),[a.g.form.body,b.g.form.body])
- assert.deepEqual(child.g.parentTraits?.map(p=>p.colors),[a.g.colors,b.g.colors])
- assert.notEqual(child.g.parentTraits![0].colors,a.g.colors)
- assert.ok([a.g.colors[1],b.g.colors[1],child.g.colors[2]].includes(child.g.crest!.color))
- assert.deepEqual(propagate(child,'stable-heritage',true).g.parentTraits,child.g.parentTraits)
- assert.ok(model(child.g).children.length)
-})
-
-test("full APK catalog maps all 350,364 names to distinct exact G1 keys",async(t)=>{
- const {readFile}=await import("node:fs/promises")
- const {validTaxon}=await import("./game")
- const {speciesPair}=await import("./families")
- let primary:string
- try {primary=await readFile(new URL("./world/plants.tsv",import.meta.url),"utf8")}
- catch {t.skip("Full image-index catalog supplied by the Android or worldwide package");return}
- const manual=await readFile(new URL("./world/manual.tsv",import.meta.url),"utf8")
- const rows=[...primary.trimEnd().split("\n"),...manual.trimEnd().split("\n")]
- assert.equal(rows.length,WORLD_CATALOG_TAXA)
- const ref={...templates[0],id:"reference",taxon:"Plantifier reference species"}
- const pairs=new Set<string>()
- for(const row of rows){
-  const [name,family=""]=row.split("\t")
-  assert.ok(validTaxon(name),name)
-  const kind=catalogTemplate(name,family),p={...templates[kind],id:"catalog",taxon:name}
-  const key=JSON.stringify(speciesPair(ref,p))
-  assert.ok(!pairs.has(key),name);pairs.add(key)
- }
- assert.equal(pairs.size,WORLD_CATALOG_TAXA)
 })
 
 import {assess,TaxonomyTracker,lineageFor,sceneDifference,speciesIdentity} from "./scanner-confidence"

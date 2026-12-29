@@ -15,12 +15,13 @@ export function template(name: string, family: string) {
     /fragaria|strawberry/,
     /lavandula|lavender/,
     /vitis|grape/,
-    /malus|apple/,
+    /\bmalus\b|^apple$/,
     /bellis|daisy/,
     /mentha|mint/,
     /nymphaea|water lily/,
   ].entries())
     if (re.test(x)) return i;
+  if(/^salix babylonica$/i.test(name))return 9;
   return (
     (
       {

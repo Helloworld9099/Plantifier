@@ -6,6 +6,7 @@ import "@fontsource/fraunces/latin-600.css";
 import "./style.css";
 import {pedigree} from "./lineage";
 import { view } from "./view";
+import {softwareView} from "./preview-fallback";
 import {
   fresh,
   sync,
@@ -22,7 +23,7 @@ import {
   decode,
   observe,
   MAX_PLOTS,
-  landCost,
+  landCost, isBreeding, hasLiveCopy,
   type Garden,
   type Spec,
 } from "./game";
@@ -33,7 +34,7 @@ import { load, save } from "./storage";
 import { processPhoto, palette, catalogTemplate } from "./photo";
 import {LiveScanner, type ScannerCapture} from "./scanner";
 import {ranks} from "./scanner-confidence";
-import {WORLD_F1_PAIRS, WORLD_CATALOG_TAXA, canonicalTaxon} from "./families";
+import {canonicalTaxon} from "./families";
 const el = (id: string) => document.getElementById(id)!,
   field = (id: string) => el(id) as HTMLInputElement,
   val = (id: string) => field(id).value;
@@ -75,12 +76,11 @@ let s = fresh(),
   b = 9,
   locus: keyof typeof rules.dominance = "body",
   inspect = "",
-  seed = 71,
-  force = "",
   timer = 0,
   ready = false,
   broken = false;
-let token = "",
+let journalPage=0, journalQuery="",
+  token = "",
   net: any = null,
   visiting = false,
   locked = false,
@@ -124,10 +124,7 @@ let draw: ReturnType<typeof view> = () => {};
 try {
   draw = view(document.querySelector("canvas")!, choose);
 } catch {
-  el("world").insertAdjacentHTML(
-    "beforeend",
-    '<p style="position:absolute;top:25%;left:12%">WebGL 2 unavailable. Use the plot buttons.</p>',
-  );
+  draw=softwareView(document.querySelector("canvas")!);
 }
 function header() {
   el("tier").textContent = tier(s);
@@ -147,62 +144,45 @@ function header() {
       : "Local garden · drag to rotate · pinch to zoom";
 }
 
-function tree(p:Spec){
- const children=Object.values(s.plants).filter(x=>x.parents.includes(p.id))
- const bed=s.plots.findIndex(x=>x.id===p.id)
- const seed=s.seeds.includes(p.id)
- return '<section class="tree"><h2>Family tree</h2>'+pedigree(s,p).map((level,d)=>'<div class="level"><small>'+['Selected plant','Parents','Grandparents','Great-grandparents','Great-great-grandparents'][d]+'</small>'+level.map(q=>'<div class="twig">'+btn('inspect:'+q.id,q.name+' · G'+q.generation+' · '+q.id)+'<p>'+esc(q.parents.filter(Boolean).join(' × ')||'Founder')+'</p></div>').join('')+'</div>').join('')+
- (children.length?'<small>Offspring</small>'+row(...children.map(q=>btn('inspect:'+q.id,q.name+' · '+q.id))):'')+row(seed?btn('sow:'+p.id,'Plant in free bed',true):'',bed>=0?btn('plot:'+bed,'Plot '+(bed+1)):'',p.origin==='stable'?btn('reseed:'+p.id,'New packet · 24'):'',btn('tab:Lines','All lines'))+'</section>'
+function plantChoice(p:Spec){
+ const free=s.plots.flatMap((x,i)=>x.id?[]:[[i,"Plot "+(i+1)]]);
+ return s.seeds.includes(p.id)?(free.length?drop("sowplot","Choose empty plot",free,free[0][0])+btn("sow:"+p.id,"Plant seed",true):"<p>No empty plots. Free a plot or expand your garden.</p>")+row(btn("back","Save for later"),btn("sellSeed:"+p.id,"Sell seed")):"";
 }
-function collection(){
- const found=new Map<string,Spec>(), expanded=new Map<string,Spec>()
- for(const p of Object.values(s.plants)){
-   if(p.g.speciesPair){
-     if(p.generation===1)expanded.set(JSON.stringify(p.g.speciesPair),p)
-   }else if(p.g.family!==undefined&&p.generation<=4)found.set(p.g.family+'-'+p.generation,p)
- }
- const entries=[...found.values(),...expanded.values()].reverse()
- return '<h2>Hybrid journal · '+found.size+'/480</h2><p>Worldwide G1 pairs: '+expanded.size.toLocaleString('en-US')+' discovered · '+WORLD_F1_PAIRS.toLocaleString('en-US')+' possible catalog pairs from '+WORLD_CATALOG_TAXA.toLocaleString('en-US')+' names. Hybrids are fictional game genetics.</p>'+(entries.length?'<details class="paths"><summary>My discoveries</summary>'+entries.map(p=>line('G'+p.generation+' · '+esc(p.name),btn('inspect:'+p.id,'View'))).join('')+'</details>':'<p>Your first successful cross will appear here.</p>')
+function tree(p:Spec){
+ const bed=s.plots.findIndex(x=>x.id===p.id);
+ const levels=pedigree(s,p);
+ return '<section class="tree"><h2>Family tree</h2>'+levels.map((level,d)=>'<div class="level"><small>'+['Selected plant','Parents','Grandparents','Great-grandparents','Earlier ancestors'][Math.min(d,4)]+'</small>'+level.map(q=>'<div class="twig">'+btn('inspect:'+q.id,(q.discovered?q.name:'Unrevealed seed')+' · G'+q.generation)+'<p>'+esc(q.parents.filter(Boolean).join(' × ')||'Founder')+' · '+esc(q.id)+'</p></div>').join('')+'</div>').join('')+
+ '<p>Tap any ancestor to explore its own parents and continue further back.</p>'+row(bed>=0?btn('plot:'+bed,'Plot '+(bed+1)):'',p.generation&&p.discovered&&!hasLiveCopy(s,p.speciesId)?btn('reseed:'+p.id,'Recover preserved seed · 12'):'',btn('tab:Lines','Encyclopedia'))+'</section>'
 }
 function library(){
- const all=Object.values(s.plants).reverse()
- return collection()+'<hr><h2>Breeding records</h2><p>Every individual stays here after sale or harvest. Select a plant to see four generations of ancestors and its offspring.</p>'+drop('archive','Choose an individual',all.map(p=>[p.id,p.name+' · G'+p.generation+' · '+p.id]),all[0].id)+btn('lookupLine','Open family tree',true)+
- '<hr><small>Highest generation · G'+all.reduce((n,p)=>Math.max(n,p.generation),0)+'</small>'+all.filter(p=>p.generation).slice(0,25).map(p=>line(esc(p.name)+' · G'+p.generation,btn('inspect:'+p.id,'View '+p.id))).join('')+fieldJournal()
+ const found=new Map<string,Spec>();
+ for(const p of Object.values(s.plants))if(p.generation&&p.discovered&&(!found.has(p.speciesId)||p.origin==="cross"))found.set(p.speciesId,p);
+ const entries=[...found.values()].reverse().filter(p=>p.name.toLowerCase().includes(journalQuery.toLowerCase())||p.id===journalQuery);
+ const pages=Math.max(1,Math.ceil(entries.length/24));journalPage=Math.min(journalPage,pages-1);
+ return '<h2>Hybrid encyclopedia · '+found.size+'</h2><p>Only grown, discovered hybrids appear here. All crosses are fictional.</p>'+
+ '<label>Search hybrids<input id="journal-search" type="search" value="'+esc(journalQuery)+'" placeholder="Name or plant ID"></label>'+
+ (entries.length?entries.slice(journalPage*24,(journalPage+1)*24).map(p=>line(esc(p.name)+' · G'+p.generation+(p.g.effects.length?' · '+esc(p.g.effects.join(", ")):""),btn("inspect:"+p.id,"View"))).join(''):'<p>No matching discoveries yet.</p>')+
+ (pages>1?row(journalPage>0?btn("journal-prev","Previous"):"","<span>Page "+(journalPage+1)+" of "+pages+"</span>",journalPage+1<pages?btn("journal-next","Next"):""):"")+fieldJournal();
 }
-function family(p: Spec) {
-  return (
-    "<h2>" +
-    esc(p.name) +
-    "</h2><p>" +
-    esc(p.origin) +
-    " · Generation " +
-    p.generation +
-    " · " +
-    esc(p.id) +
-    "</p>" +
-    p.g.colors
-      .map((c) => '<i style="background:' + esc(c) + '"></i>')
-      .join("") +
-    "<p>" +
-    esc(p.g.effects.join(" · ") || "No special effects") +
-    "</p>" +
-    (p.g.parentTraits ? '<h2>Inherited features</h2><p>Fictional hybrid with visible traits and colors drawn from both parents.</p>'+p.g.parentTraits.map((t,i)=>{
-      const parent=p.parents[i]?s.plants[p.parents[i]!]:undefined;
-      return '<div class="inherited-parent"><b>'+esc(parent?.name||('Parent '+(i+1)))+'</b><p>'+esc([t.body,t.leaf+' leaves',t.petal==='none'?'no petals':t.petal+' flowers',t.fruit==='none'?'no fruit':t.fruit+' fruit'].join(' · '))+'</p>'+t.colors.map(c=>'<i style="background:'+esc(c)+'"></i>').join('')+'</div>'
-    }).join(''):'')+
-    Object.entries(p.g.pairs)
-      .map(([k, v]) => line(esc(k), "<b>" + esc(v.join(" / ")) + "</b>"))
-      .join("") +
-    "<details><summary>Stats and mutations</summary>" +
-    Object.entries(p.g.values)
-      .map(([k, v]) => line(esc(k), v.toFixed(2)))
-      .join("") +
-    "Mutations · " +
-    esc(p.g.mutations.join(", ") || "none") +
-    "</details>" +
-    tree(p) +
-    (!net && p.generation ? btn("rename:" + p.id, "Rename") : "")
-  );
+function family(p:Spec){
+ if(!p.discovered)return '<h2>Unrevealed hybrid seed</h2><p>Generation '+p.generation+' · '+esc(p.id)+'</p><p>Grow this seed to maturity to reveal its appearance, traits and mutations.</p>'+plantChoice(p)+tree(p);
+ const g=p.g;
+ const botanical=g.botany?'<details><summary>Botanical evidence</summary><p>'+ (g.botany.source?'Source scope: '+esc(g.botany.scope)+'. <a href="'+esc(g.botany.source)+'" target="_blank" rel="noopener noreferrer">NC Extension Plant Toolbox</a>':'No species-level morphological data available.')+'</p>'+
+ [...Object.keys(rules.dominance),"leafColor","flowerColor","fruitColor","petalCount"].map(k=>line(esc(k),esc(g.botany!.known[k as keyof typeof g.botany.known]??'Unknown'))).join('')+
+ '<p>Physical measurements, exact colors not documented here, and growth, yield, durability and price remain unknown as botanical facts. The 3D rendering uses game approximations and scan color hints.</p></details>':'';
+ const inherited=p.generation?'<h2>Inherited organs</h2>'+Object.entries(g.organs).map(([k,os])=>line(esc(k),os.map(o=>'<span class="gene-chip"><i style="background:'+esc(o.color)+'"></i>'+esc(o.shape)+'</span>').join(''))).join(''):'';
+ return '<h2>'+esc(p.name)+'</h2><p>Generation '+p.generation+' · '+esc(p.id)+' · '+(p.generation?'Fictional hybrid · '+esc(g.rarity):'Real plant game model')+'</p>'+
+ (p.generation?'<label>Hybrid name<input id="hybrid-name" maxlength="80" value="'+esc(p.name==='Unnamed hybrid'?'':p.name)+'" placeholder="Give your discovery a name"></label>'+btn('rename:'+p.id,'Save name',true):'')+
+ '<div class="trait-swatches">'+g.colors.map(c=>'<i style="background:'+esc(c)+'"></i>').join('')+'</div>'+
+ '<p>'+esc(g.effects.length?g.effects.join(' · ')+' mutation traits':'No special mutations')+'</p>'+
+ (p.legacy?'<p>Preserved from the previous breeding system; visual geometry has been upgraded.</p>':'')+
+ inherited+'<details><summary>Genome · expressed traits &amp; alleles</summary>'+Object.entries(g.pairs).map(([k,v])=>line(esc(k)+' · '+esc(g.form[k as keyof typeof g.form]),'<b>'+esc(v.join(' / '))+'</b>')).join('')+'</details>'+
+ '<details><summary>Game statistics</summary>'+Object.entries(g.values).map(([k,v])=>line(esc(k),v.toFixed(2))).join('')+'<p>New mutation: '+esc(g.mutations.join(', ')||'none')+'</p></details>'+botanical+plantChoice(p)+tree(p);
+}
+function parentSummary(p:Spec,i:number){
+ return '<h3>'+esc(p.name)+'</h3><p>Plot '+(i+1)+' · G'+p.generation+'</p><div class="trait-swatches">'+p.g.colors.map(c=>'<i style="background:'+esc(c)+'"></i>').join('')+'</div>'+
+ '<p>'+esc([p.g.form.body,p.g.form.stem,p.g.form.leaf+' leaves',p.g.form.petal+' flowers',p.g.form.fruit+' fruit'].join(' · '))+'</p>'+
+ '<small>'+esc(p.g.effects.join(' · ')||'No mutations')+'</small>';
 }
 function garden() {
   let x = s.plots[sel],
@@ -213,7 +193,7 @@ function garden() {
     left +=
       "<h2>" +
       esc(p.name) +
-      "</h2><p>" +
+      "</h2>"+(p.generation&&p.discovered&&p.name==="Unnamed hybrid"?"<p><b>New discovery!</b> Your hybrid is mature. Name it to complete the encyclopedia entry.</p>":"")+"<p>" +
       stages[stage(x)] +
       " · " +
       esc(p.mode) +
@@ -229,7 +209,9 @@ function garden() {
           ? btn("harvest", "Harvest", true)
           : btn("water", "Water", true),
         stage(x) >= 3 ? btn("parent", "Breed") : "",
-        btn("inspect:" + p.id, "Genetics"),
+        stage(x)>=3&&p.generation&&p.discovered?btn("inspect:"+p.id,"Name hybrid"):"",
+        stage(x)>=3?btn("propagate","Propagate · 2"):"",
+        btn("inspect:" + p.id, p.discovered?"Genetics":"Seed details"),
         stage(x) >= 3
           ? btn("whole", "Sell plant · " + unit(s, p, x.quality) * 2)
           : "",
@@ -240,7 +222,7 @@ function garden() {
       drop(
         "seedbag",
         "Seed packets",
-        s.seeds.map((k) => [k, s.plants[k].name + " · " + k]),
+        s.seeds.map((k) => [k, (s.plants[k].discovered?s.plants[k].name:"Unrevealed hybrid seed")+" · " + k]),
         s.seeds.at(-1),
       ) +
       row(
@@ -281,7 +263,7 @@ function garden() {
     s.seeds
       .slice(-3)
       .reverse()
-      .map((k) => line(esc(s.plants[k].name), btn("inspect:" + k, "View " + k)))
+      .map((k) => line(esc(s.plants[k].discovered?s.plants[k].name:"Unrevealed hybrid seed"), btn("inspect:" + k, "View " + k)))
       .join("") +
     "<p>Tap a plot to tend it. Cross mature plants before harvesting single-use crops.</p>";
   // The market sells land only; harvested goods can still fund expansion.
@@ -292,76 +274,37 @@ function garden() {
     }).join('') : '';
   return grid(left, care, right) + produce;
 }
-function breedingPanel(){return row(btn("tab:Lines","Hybrid journal"))+breed()}
-function breed() {
-  let choices = s.plots.flatMap((v, i) =>
-    v.id && stage(v) >= 3 ? [[i, i + 1 + " · G"+s.plants[v.id].generation+" · " + s.plants[v.id].name]] : [],
-  );
-  if (choices.length < 2)
-    return "<h2>Breeding bench</h2><p>Grow at least two plants to maturity.</p>";
-  if (!choices.some(([x]) => x === a)) a = +choices[0][0];
-  if (b === a || !choices.some(([x]) => x === b))
-    b = +choices.find(([x]) => x !== a)![0];
-  let x = s.plots[a],
-    y = s.plots[b],
-    p = s.plants[x.id],
-    q = s.plants[y.id],
-    f = forecast(p, q),
-    A = p.g.pairs[locus],
-    B = q.g.pairs[locus];
-  let table =
-    "<table><tr><th>A × B</th>" +
-    B.map((t) => "<th>" + esc(t) + "</th>").join("") +
-    "</tr>" +
-    A.map(
-      (u) =>
-        "<tr><th>" +
-        esc(u) +
-        "</th>" +
-        B.map(
-          (v) =>
-            "<td>" +
-            esc(express(locus, [u, v])) +
-            "<span>" +
-            esc(u) +
-            " / " +
-            esc(v) +
-            "</span><span>25%</span></td>",
-        ).join("") +
-        "</tr>",
-    ).join("") +
-    "</table>";
-  let wait = Math.ceil(Math.max(x.ready, y.ready) - s.time);
-  return grid(
-    "<small>Fictional genetics</small><h2>Cross two plants</h2>" +
-      drop("A", "Parent A · " + x.pollen + " pollen", choices, a) +
-      drop("B", "Parent B · " + y.pollen + " pollen", choices, b) +
-      row(
-        btn("cross", "Cross plants", true),
-        btn("clone", "Clone A"),
-        btn("stable", "Stabilize A"),
-      ) +
-      "<p>" +
-      f.cost +
-      " pollen each · " +
-      Math.round(f.chance * 100) +
-      "% special roll" +
-      (wait > 0 ? " · Resting " + wait + " min" : "") +
-      "</p>",
-    "<small>Punnett square</small>" +
-      drop("locus", "Trait", names(Object.keys(rules.dominance)), locus) +
-      table +
-      "<p>" +
-      esc(
-        Object.entries(f.odds[locus])
-          .map(([v, n]) => v + " " + n + "%")
-          .join(" · "),
-      ) +
-      "</p>",
-    inspect
-      ? family(s.plants[inspect])
-      : "<small>Reading the square</small><h2>Four ways to inherit</h2><p>Each parent passes one allele. The bold trait is visible. The pair below it stays in the genome. Two carriers can produce a recessive trait.</p><p>Cloning copies a genome. Stabilizing fixes the expressed shapes. Plant the new packet in an empty bed.</p>",
-  );
+function breedingPanel(){
+ const jobs=s.breedingJobs.map(j=>{
+  const left=Math.max(0,j.readyAt-s.time),total=j.readyAt-j.startedAt;
+  return '<div class="breeding-job"><b>'+esc(s.plants[j.parents[0]].name)+' × '+esc(s.plants[j.parents[1]].name)+'</b><p>'+Math.ceil(left)+' game min remaining</p><progress max="1" value="'+Math.max(0,1-left/total)+'"></progress></div>';
+ }).join('');
+ const packets=s.seeds.filter(k=>!s.plants[k].discovered&&s.plants[k].generation);
+ return '<section class="breeding-status"><h2>Breeding bench</h2>'+
+ (jobs?'<h3>In progress</h3>'+jobs:'')+
+ (packets.length?'<h3>Ready seeds · '+packets.length+'</h3><p>Seeds are automatically saved. Choose a plot to grow and reveal one.</p>'+packets.slice(0,24).map(k=>line('Unrevealed G'+s.plants[k].generation+' seed · '+esc(k),btn('inspect:'+k,'Plant / save'))).join(''):'')+
+ '</section>'+breed();
+}
+function matureOptions(){return s.plots.flatMap((v,i)=>v.id&&stage(v)>=3?[[i,(i+1)+" · G"+s.plants[v.id].generation+" · "+s.plants[v.id].name]]:[])}
+function breed(){
+ const choices=matureOptions();
+ if(!choices.length)return '<p>Grow a plant to maturity to begin. Self-crosses are allowed.</p>';
+ if(!choices.some(([i])=>i===a))a=Number(choices[0][0]);
+ if(!choices.some(([i])=>i===b))b=Number((choices.find(([i])=>i!==a)||choices[0])[0]);
+ const p=s.plants[s.plots[a].id],q=s.plants[s.plots[b].id],f=forecast(p,q);
+ const A=p.g.pairs[locus],B=q.g.pairs[locus];
+ const table='<table class="punnett"><tr><th>A × B</th>'+B.map(t=>'<th>'+esc(t)+'</th>').join('')+'</tr>'+A.map(u=>'<tr><th>'+esc(u)+'</th>'+B.map(v=>'<td><b>'+esc(express(locus,[u,v]))+'</b><span>'+esc(u+' / '+v)+'</span><span>25%</span></td>').join('')+'</tr>').join('')+'</table>';
+ const wait=Math.max(0,Math.ceil(Math.max(p.breedReadyAt,q.breedReadyAt)-s.time));
+ const unavailable=wait>0||s.coins<f.cost||isBreeding(s,p.id)||isBreeding(s,q.id);
+ return '<div class="parent-slots"><section>'+drop('A','Parent A',choices,a)+parentSummary(p,a)+'</section><section>'+drop('B','Parent B',choices,b)+parentSummary(q,b)+'</section></div>'+
+ '<section class="breed-controls"><h3>Inheritance preview</h3>'+drop('locus','Trait',names(Object.keys(rules.dominance)),locus)+table+
+ '<p>Principal expression: '+esc(Object.entries(f.odds[locus]).map(([k,n])=>k+' '+n+'%').join(' · '))+'</p><p>Both gametes can contribute visible organs. The square predicts the primary allele expression, not exact appearance.</p>'+
+ '<details><summary>Blended trait ranges</summary>'+Object.entries(f.ranges).map(([k,[lo,hi]])=>line(esc(k),lo.toFixed(2)+' – '+hi.toFixed(2))).join('')+'<p>Small bounded genetic drift may extend these ranges.</p></details>'+
+ '<div class="breeding-cost">'+line('Breeding duration',f.minutes+' game min')+line('Cost',f.cost+' coins')+line('New mutation chance',(f.chance*100).toFixed(1)+'%')+line('Parent rest after breeding',f.cooldown+' game min')+'</div>'+
+ (a===b?'<p>Self-cross: both gametes come from the same individual.</p>':'')+
+ (wait?'<p>Parents resting or breeding · '+wait+' min</p>':'')+
+ '<button class="primary breed-start" data-key="cross" '+(unavailable?'disabled':'')+'>Start breeding</button>'+
+ '<p>Parents stay in the garden. Plant the resulting seed to discover its appearance.</p></section>';
 }
 function market() {
   const remaining = MAX_PLOTS - s.plots.length;
@@ -420,16 +363,7 @@ function settings() {
               [60, "60×"],
             ],
             s.rate,
-          ) +
-          drop(
-            "force",
-            "Force next effect",
-            [["", "Natural"], ...names(rules.effects)],
-            force,
-          ) +
-          '<label>Next cross seed<input id="rng" type="number" value="' +
-          seed +
-          '"></label>',
+          )
   );
 }
 function fieldJournal(){
@@ -445,6 +379,8 @@ function fieldJournal(){
 function render(anim = -1) {
   header();
   el("scan-launcher").setAttribute("aria-pressed", String(scanner.isOpen));
+  el("plots").hidden=tab==="Breed"||tab==="Details";
+  el("layout").hidden=tab==="Breed"||tab==="Details";
   el("plots").innerHTML = s.plots
     .map(
       (x, i) =>
@@ -472,7 +408,7 @@ function render(anim = -1) {
     : tab === "Details"
       ? grid(
           family(s.plants[inspect]),
-          "<h2>3D preview</h2><p>Drag the specimen above to rotate it. Select an empty plot to sow a packet.</p>" +
+          (s.plants[inspect].discovered?"<h2>3D preview</h2><p>Drag the specimen above to rotate it.</p>":"<h2>Seed saved</h2><p>You can leave this screen and plant it later.</p>") +
             btn("back", "Back to garden"),
         )
       : (
@@ -490,7 +426,7 @@ function render(anim = -1) {
     sel,
     Math.min(s.plots.length, Math.max(compact ? 5 : 10, Math.ceil(Math.sqrt(s.plots.length) * (compact ? 0.85 : 1.15)))),
     anim,
-    tab === "Details" || tab === "Breed" ? inspect : "",
+    tab==="Breed"&&matureOptions().length?[s.plots[a].id,s.plots[b].id]:tab==="Details"&&inspect&&s.plants[inspect]?.discovered?inspect:"",
   );
 }
 async function persist() {
@@ -585,7 +521,7 @@ function rare(k: string) {
       p.g.effects.length ||
       s.records.some((r) => r.line === k)) &&
     [...s.seeds, ...s.plots.map((x) => x.id)].filter(
-      (v) => s.plants[v]?.g.id === p.g.id,
+      (v) => s.plants[v]?.speciesId === p.speciesId,
     ).length === 1
   );
 }
@@ -628,10 +564,11 @@ async function run(key: string) {
     case "back":
       tab = "Garden";
       break;
-    case "lookupLine":inspect=val("archive");tab="Details";window.scrollTo(0,0);break;
+    case "journal-prev":journalPage=Math.max(0,journalPage-1);break;
+    case "journal-next":journalPage++;break;
     case "sow":{
-      let free=s.plots.findIndex(x=>!x.id)
-      if(free<0)throw Error("Free a plot or buy land first")
+      let free=Number(val("sowplot"))
+      if(!Number.isInteger(free)||!s.plots[free]||s.plots[free].id)throw Error("Choose an empty plot")
       if(net)await online("act",{args:["plant",free,arg,0]});else act(s,"plant",free,arg)
       sel=free;anim=free;inspect="";tab="Garden";window.scrollTo(0,0);break
     }
@@ -654,7 +591,7 @@ async function run(key: string) {
       link.href = URL.createObjectURL(
         new Blob([JSON.stringify(local)], { type: "application/json" }),
       );
-      link.download = "pollen-save-v2.json";
+      link.download = "pollen-save-v3.json";
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 3000);
       return;
@@ -691,7 +628,7 @@ async function run(key: string) {
       s.records[n].photo = "";
       break;
     case "rename": {
-      let v = prompt("Name your hybrid", s.plants[arg].name)?.trim();
+      let v = val("hybrid-name").trim();
       if (v && !net) act(s, "name", 0, arg, v as any);
       break;
     }
@@ -744,7 +681,7 @@ async function run(key: string) {
       break;
     }
     default: {
-      let idx = ["clone", "stable", "cross"].includes(k)
+      let idx = k==="cross"
         ? a
         : ["buy", "quest", "sell", "festival", "order", "line"].includes(k)
           ? n
@@ -761,16 +698,14 @@ async function run(key: string) {
         !confirm("This removes your last live copy. Continue?")
       )
         return;
+      const action=k==="propagate"?"clone":k;
       let child = net
-        ? await online("act", { args: [k, idx, target, b] })
-        : act(s, k, idx, target, b, seed, force);
+        ? await online("act", { args: [action, idx, target, b] })
+        : act(s, action, idx, target, b);
       if (child) {
-        inspect = child;
-        window.scrollTo(0, 0);
-        toast("New seed · " + s.plants[child].name);
-        seed++;
-        force = "";
-      } else if (k === "harvest") toast("Harvest collected · sell from Garden");
+        toast("Propagated seed saved");
+      } else if(k==="cross")toast("Breeding started. Your seed will be saved when ready.");
+      else if (k === "harvest") toast("Harvest collected · sell from Garden");
       else if (k === "buy" || k === "line" || k==="reseed")
         toast("Seed added to your seed box");
       if (["plant", "harvest", "decorate"].includes(k)) anim = sel;
@@ -825,8 +760,7 @@ document.addEventListener("change", async (e) => {
         inspect = "";
         break;
       case "B":
-        if (+v === a) a = b;
-        b = +v;
+          b = +v;
         inspect = "";
         break;
       case "locus":
@@ -836,12 +770,7 @@ document.addEventListener("change", async (e) => {
       case "habitat":
         await run(node.id + ":" + v);
         return;
-      case "rng":
-        seed = +v;
-        return;
-      case "force":
-        force = v;
-        return;
+      case "journal-search":journalQuery=v;journalPage=0;break;
       case "rate":
         sync(s);
         s.rate = +v;
@@ -897,6 +826,7 @@ setInterval(() => {
   if (!ready || locked || visiting || scanner.isOpen) return;
   let before = s.plots.map(stage);
   sync(s);
+  void persist();
   if (document.activeElement?.matches("input,select,textarea")||document.querySelector("details[open]")) return;
   let changed = s.plots.findIndex((b, i) => stage(b) !== before[i]);
   if (changed >= 0 || tab === "Garden" || tab === "Breed") render(changed);
