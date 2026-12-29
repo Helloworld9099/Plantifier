@@ -314,3 +314,35 @@ test("clock rollback cannot replay elapsed time or rewind saved timestamps",()=>
  sync(s,220000);assert.equal(s.time,time+1);
  assert.throws(()=>sync(s,NaN));
 });
+
+test("fog uses identical one-cell clouds, including partial rows and distant chunks",async()=>{
+ const T=await import("three");
+ const {tiledFog,FOG_TILE_WIDTH,FOG_TILE_DEPTH,isOwnedFogCell}=await import("./fog-tiles");
+ const root=new T.Group(),cols=5,rows=3,count=12,W=cols*FOG_TILE_WIDTH/2,D=rows*FOG_TILE_DEPTH/2;
+ const fog=tiledFog(root,W,D,rows,cols,count,110);
+ const view=new T.OrthographicCamera(-20,20,12,-12,.1,500);
+ const checks=()=>{
+  const all=new Set<string>(),m=new T.Matrix4(),v=new T.Vector3(),q=new T.Quaternion(),scale=new T.Vector3();
+  root.traverse(mesh=>{
+   if(!(mesh instanceof T.InstancedMesh))return;
+   mesh.geometry.computeBoundingBox();
+   const size=mesh.geometry.boundingBox!.getSize(new T.Vector3());
+   assert.ok(Math.abs(size.x-FOG_TILE_WIDTH)<1e-6);
+   assert.ok(Math.abs(size.z-FOG_TILE_DEPTH)<1e-6);
+   for(let i=0;i<mesh.count;i++){
+    mesh.getMatrixAt(i,m);m.decompose(v,q,scale);
+    assert.deepEqual(scale.toArray(),[1,1,1]);
+    const col=Math.round((v.x+W)/FOG_TILE_WIDTH-.5),row=Math.round((v.z+D)/FOG_TILE_DEPTH-.5),key=row+":"+col;
+    assert.ok(Math.abs(v.x-((col+.5)*FOG_TILE_WIDTH-W))<1e-5);
+    assert.ok(Math.abs(v.z-((row+.5)*FOG_TILE_DEPTH-D))<1e-5);
+    assert.ok(!isOwnedFogCell(row,col,rows,cols,count));
+    assert.ok(!all.has(key));all.add(key);
+   }
+  });
+  return all;
+ };
+ view.position.set(0,49,61);view.lookAt(0,0,0);view.updateProjectionMatrix();fog.update(view,-1.02);
+ let all=checks();assert.ok(all.size>10);assert.ok(all.has("2:2")&&all.has("2:3")&&all.has("2:4"));
+ view.position.set(70,49,61);view.lookAt(70,0,0);view.updateProjectionMatrix();fog.update(view,-1.02);
+ all=checks();assert.ok(all.size>10);assert.ok([...all].some(k=>Number(k.split(":")[1])>20));
+});

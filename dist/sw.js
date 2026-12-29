@@ -1,4 +1,4 @@
-const id = "pollen-v3.4-plantifier";
+const id = "pollen-v3.5-plantifier";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches

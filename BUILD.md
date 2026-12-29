@@ -1,3 +1,9 @@
+# Plantifier 3.5 — Uniform fog tiles
+
+- The entire unowned world uses identical one-tile cloud clusters aligned to the purchased plots, including partial rows, and distant fog is no longer enlarged.
+- Camera-visible fog chunks are allocated and released as the view moves. The software renderer culls offscreen fog instances and uses a same-cell representation for tiny distant tiles.
+- All 30 unit checks, including exact per-cell footprint, scale, grid alignment and owned-cell exclusion, pass.
+
 # Plantifier 3.4 — Responsive world and interactive genetics
 
 - Full touch orbit (yaw and pitch), two-finger pan/pinch, pointer picking, center zoom, keyboard access, and a continuous cloud-covered unowned map with visible plot surfaces. Stable camera state across plant selection and both screen orientations; no static zoom buttons.

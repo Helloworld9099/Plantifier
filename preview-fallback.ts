@@ -15,6 +15,16 @@ function paint(ctx:CanvasRenderingContext2D,scene:T.Group,camera:T.OrthographicC
   const pos=o.geometry.getAttribute("position"),idx=o.geometry.index,count=idx?idx.count:pos.count;
   for(let j=0;j<o.count;j++){
    o.getMatrixAt(j,m);world.multiplyMatrices(o.matrixWorld,m);o.getColorAt(j,color);
+   if(o.userData.fogTile){
+    q.setFromMatrixPosition(world).project(camera);
+    const rx=3/(camera.right-camera.left)*2,ry=3/(camera.top-camera.bottom)*2;
+    if(q.x+rx< -1||q.x-rx>1||q.y+ry< -1||q.y-ry>1)continue;
+    if(rx*width<13&&ry*height<13){
+     const corners=[[-1.06,-1.15],[1.06,-1.15],[1.06,1.15],[-1.06,1.15]].map(([x,z])=>new V(x,.12,z).applyMatrix4(world).project(camera));
+     for(const [i,j,k] of [[0,1,2],[0,2,3]]){const a=corners[i],b=corners[j],c=corners[k];tris.push({layer:1,z:(a.z+b.z+c.z)/3,points:[(a.x+1)*width/2,(1-a.y)*height/2,(b.x+1)*width/2,(1-b.y)*height/2,(c.x+1)*width/2,(1-c.y)*height/2],color:color.getStyle()})}
+     continue;
+    }
+   }
    for(let i=0;i<count;i+=3){
     a.fromBufferAttribute(pos,idx?idx.getX(i):i).applyMatrix4(world);b.fromBufferAttribute(pos,idx?idx.getX(i+1):i+1).applyMatrix4(world);c.fromBufferAttribute(pos,idx?idx.getX(i+2):i+2).applyMatrix4(world);
     normal.subVectors(b,a).cross(q.subVectors(c,a)).normalize();q.copy(camera.position).sub(a);if(normal.dot(q)<0)continue;
@@ -55,17 +65,17 @@ export function softwareView(original:HTMLCanvasElement,tap:(i:number)=>void,har
   if(!current)return;const {s,sel,cols,previewId,picker}=current;
   const width=canvas.clientWidth,height=canvas.clientHeight;if(!width||!height)return;
   const dpr=Math.min(devicePixelRatio,1.5);canvas.width=width*dpr;canvas.height=height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,width,height);
-  const scene=new T.Group(),compare=Array.isArray(previewId);let pts:T.Vector3[]=[];
+  const scene=new T.Group(),compare=Array.isArray(previewId);let pts:T.Vector3[]=[];let currentFog:ReturnType<typeof landscape>["fog"]|undefined;
   if(previewId){
    const ids=compare?previewId:[previewId as string];
    ids.forEach((id,i)=>{const x=compare?(i===0?-1.5:1.5):0,p=model(s.plants[id].g,true),ground=island();p.position.x=ground.position.x=x;scene.add(p,ground)});
   }else{
-   const l=landscape(s,sel,cols,picker);pts=l.points;scene.add(l.ground);W=l.W;D=l.D;
+   const l=landscape(s,sel,cols,picker);pts=l.points;scene.add(l.ground);W=l.W;D=l.D;currentFog=l.fog;
    s.plots.forEach((b,i)=>{if(!b.id)return;const st=stage(b),g=s.plants[b.id].g;if(st<2){const p=new T.Group(),{part,finish}=kit(p);part("rock",st?"#5b9c43":"#ffe3ac",new V(0,.13,0),.18,.16,.15);if(st)part("ball",g.colors[0],new V(.1,.3,0),.13,.29,.09);finish();p.position.copy(pts[i]);scene.add(p);return;}
     const p=model(g,st===4);p.position.copy(pts[i]);const size=new T.Box3().setFromObject(p).getSize(new V());p.scale.setScalar(Math.min([0,0,.45,.73,.85][st],1.77/Math.max(size.x,size.z,.01)));scene.add(p);
    });scene.position.set(0,-1.02,0);
   }
-  (previewId?specimenOrbit:orbit).apply(camera,width,height,W,D,!!previewId,compare,document.body.dataset.garden==="true");scene.updateMatrixWorld(true);
+  (previewId?specimenOrbit:orbit).apply(camera,width,height,W,D,!!previewId,compare,document.body.dataset.garden==="true");currentFog?.update(camera,scene.position.y);scene.updateMatrixWorld(true);
   world=scene;points=pts;canvas.dataset.plotPositions=JSON.stringify(pts.map(pt=>{const q=scene.localToWorld(pt.clone()).project(camera);return [(q.x+1)/2,(1-q.y)/2]}));
   paint(ctx,scene,camera,width,height,!previewId);
  }

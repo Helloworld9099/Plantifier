@@ -3,6 +3,7 @@ import { kit, model, island } from "./model";
 import { random } from "./genetics";
 import { stage, type Garden } from "./game";
 import { MapCamera, attachMapGestures, plotAt } from "./map-camera";
+import { tiledFog } from "./fog-tiles";
 const V = T.Vector3;
 export type Picker = {selected:number[];eligible:boolean[]};
 export function landscape(s: Garden, selected: number, cols: number, picker?:Picker) {
@@ -28,40 +29,11 @@ export function landscape(s: Garden, selected: number, cols: number, picker?:Pic
       : s.paint === "Twilight"
         ? "#7fb4b1"
         : "#a5cb60";
-  // The purchased garden is a clearing within a continuous landscape.
-  // Coarse cloud tiles cover the outer world, finer tiles fill its boundaries
-  // and the unpurchased cells in a partially filled final row.
-  const extent=Math.max(W,D)*5+100, distant=random(173);
-  const fog=new T.Group(),fogKit=kit(fog);
+  // Every unowned square, including distant squares, is the same
+  // one-tile cloud. Camera-visible chunks replace the former coarse bands.
+  const extent=Math.max(W,D)*5+100;
   box(0,-.55,0,extent,.27,extent,"#83a95f");
-  function cloud(x:number,z:number,rx:number,rz:number,edge=false){
-    const y=edge?-.14:.68+distant()*.15, depth=edge?.19:Math.min(1.55,.52+Math.min(rx,rz)*.12);
-    // A continuous soft blanket with smaller overlapping puffs; its raised
-    // edges reveal the land underneath without leaving forgotten empty tiles.
-    fogKit.part("ball","#a9b7c7",new V(x,y,z),rx*(edge?1.04:1.28),depth,rz*(edge?1.04:1.28));
-    for(let i=0;i<3;i++)
-      fogKit.part("ball",i===0?"#becbd7":"#d0dae4",new V(x+(i-1)*rx*(edge?.31:.53),y+(edge?.1:.4)+distant()*(edge?.06:.18),z+(distant()-.5)*rz*(edge?.08:.3)),rx*(edge?.68:.89),depth*1.15,rz*(edge?.93:.96));
-  }
-  // Surround every plot-edge square, including unpurchased final-row cells.
-  for(let row=-2;row<rows+2;row++)for(let col=-2;col<cols+2;col++){
-    if(row>=0&&col>=0&&row<rows&&col<cols&&row*cols+col<s.plots.length)continue;
-    const edge=row>=-1&&row<=rows&&col>=-1&&col<=cols;
-    cloud((col+.5)*2.12-W,(row+.5)*2.3-D,1.05,1.14,edge);
-  }
-  // An adaptive, larger scale outer blanket. Four rectangular bands extend
-  // to the visible horizon even in wide landscape and fully zoomed-out views.
-  const X=W+4.24,Z=D+4.6;
-  function band(x0:number,x1:number,z0:number,z1:number){
-    const step=Math.max(6,extent/12), nx=Math.ceil((x1-x0)/step),nz=Math.ceil((z1-z0)/step);
-    const rx=(x1-x0)/nx/2,rz=(z1-z0)/nz/2;
-    for(let row=0;row<nz;row++)for(let col=0;col<nx;col++)
-      cloud(x0+(2*col+1)*rx,z0+(2*row+1)*rz,rx,rz);
-  }
-  band(-extent,-X,-extent,extent);band(X,extent,-extent,extent);
-  band(-X,X,-extent,-Z);band(-X,X,Z,extent);
-  fogKit.finish();
-  fog.traverse(o=>{if(o instanceof T.InstancedMesh){o.material.flatShading=false;o.material.emissive.set("#c9d9ea");o.material.emissiveIntensity=.06;}});
-  root.add(fog);
+  const fog=tiledFog(root,W,D,rows,cols,s.plots.length,extent);
   box(0, -0.41, 0, W + 0.64, 0.29, D + 0.78, "#986032");
   box(0, -0.12, 0, W + 0.73, 0.18, D + 0.86, turf);
   for (let j = 0; j < 2; j++)
@@ -174,7 +146,7 @@ export function landscape(s: Garden, selected: number, cols: number, picker?:Pic
         )[b.habitat],
       );
   });
-  return { ground: finish(), points, W, D };
+  return { ground: finish(), points, W, D, fog };
 }
 export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harvest:(i:number)=>void) {
   let renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true }),
@@ -198,12 +170,14 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harves
     start = 0,
     changed = -1;
   let projectionDirty=true;
+  let fog:ReturnType<typeof tiledFog>|undefined;
   function resize() {
     let w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     (preview?specimenOrbit:orbit).apply(cam,w,h,W,D,preview,comparison,document.body.dataset.garden==="true");
+    fog?.update(cam,world.position.y);
     projectionDirty=true;
   }
   new ResizeObserver(resize).observe(canvas);
@@ -262,6 +236,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harves
       }
     });
     world.clear();
+    fog=undefined;
     if (preview !== !!previewId || comparison!==Array.isArray(previewId)) {
       specimenOrbit.reset();
     }
@@ -289,6 +264,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harves
     W = l.W;
     D = l.D;
     world.add(l.ground);
+    fog=l.fog;
     plants = [];
     start = performance.now();
     changed = animate;
