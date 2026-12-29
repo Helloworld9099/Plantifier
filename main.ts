@@ -6,6 +6,7 @@ import "@fontsource/fraunces/latin-600.css";
 import "./style.css";
 import {pedigree} from "./lineage";
 import { view } from "./view";
+import {plotScreenPoint,playSale} from "./sale-motion";
 import {softwareView, specimenThumbnail} from "./preview-fallback";
 import {
   fresh,
@@ -491,6 +492,7 @@ async function run(key: string) {
     n = Number(arg),
     anim = -1;
   let showPickup=false;
+  let sold:{plot:number;coins:number}|undefined;
   if (visiting && k !== "refresh") throw Error("Return to your garden first");
   if(!net&&broken&&!safeWhenBroken.has(k))throw Error("Local save unavailable. Reopen or restore a backup.");
   if(!net&&!broken&&!safeWhenBroken.has(k))sync(s);
@@ -668,9 +670,11 @@ async function run(key: string) {
       )
         return;
       const action=k==="propagate"?"clone":k;
+      const balanceBefore=s.coins;
       let child = net
         ? await online("act", { args: [action, idx, target, b] })
         : act(s, action, idx, target, b);
+      if(k==="whole"&&s.plots[idx]?.id===""&&s.coins>balanceBefore){sold={plot:idx,coins:s.coins-balanceBefore};}
       if (child) {
         toast("Propagated seed saved");
       } else if(k==="cross"){a=b=-1;toast("Breeding started. Your seed will be saved when ready.");}
@@ -682,7 +686,13 @@ async function run(key: string) {
     }
   }
   if(!net&&!broken&&(!safeWhenBroken.has(k)||k==="reset"))await persist();
+  const saleOrigin=sold?plotScreenPoint(sold.plot):null;
   ping();render(anim);
+  if(sold){
+    let played=false;
+    try{if(saleOrigin)played=playSale(saleOrigin,sold.coins)}catch{document.querySelectorAll(".sale-fx").forEach(node=>node.remove())}
+    if(!played)toast("Sold · +"+sold.coins.toLocaleString("en-US")+" coins");
+  }
   if(showPickup){const o=document.createElement("b");o.className="pickup";o.textContent="Harvest collected";el("world").append(o);setTimeout(()=>o.remove(),1400)}
 }
 function failure(e: any) {

@@ -223,13 +223,6 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harves
     zoom = Math.max(0.55, Math.min(4, zoom * d));
     resize();
   }
-  document.getElementById("plus")!.onclick = () => scale(1.3);
-  document.getElementById("minus")!.onclick = () => scale(1 / 1.3);
-  document.getElementById("fit")!.onclick = () => {
-    angle = -0.085;
-    zoom = 1;
-    resize();
-  };
   canvas.onwheel = (e) => {
     e.preventDefault();
     scale(Math.exp(-e.deltaY * 0.001));
@@ -281,7 +274,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harves
     else lastTap=-1;
   };
   let keyboardPlot=0;
-  canvas.onkeydown=e=>{if(preview)return;if(e.key==="Enter"||e.key===" "){e.preventDefault();tap(keyboardPlot)}else if(["ArrowRight","ArrowLeft","ArrowUp","ArrowDown"].includes(e.key)){e.preventDefault();keyboardPlot=Math.max(0,Math.min(pts.length-1,keyboardPlot+(e.key==="ArrowRight"||e.key==="ArrowDown"?1:-1)));tap(keyboardPlot)}};
+  canvas.onkeydown=e=>{if(["+","=","-","Home"].includes(e.key)){e.preventDefault();if(e.key==="Home"){angle=-.085;zoom=1;resize()}else scale(e.key==="-"?1/1.3:1.3);return;}if(preview)return;if(e.key==="Enter"||e.key===" "){e.preventDefault();tap(keyboardPlot)}else if(["ArrowRight","ArrowLeft","ArrowUp","ArrowDown"].includes(e.key)){e.preventDefault();keyboardPlot=Math.max(0,Math.min(pts.length-1,keyboardPlot+(e.key==="ArrowRight"||e.key==="ArrowDown"?1:-1)));tap(keyboardPlot)}};
   let last = -100,
     reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   renderer.setAnimationLoop((t) => {

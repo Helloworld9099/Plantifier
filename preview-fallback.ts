@@ -68,12 +68,16 @@ export function softwareView(original:HTMLCanvasElement,tap:(i:number)=>void,har
   paint(ctx,scene,camera,width,height,!previewId);
  }
  new ResizeObserver(draw).observe(canvas);
- let startX=0,startY=0,lastTap=-1,lastTapAt=0;
- canvas.onpointerdown=e=>{startX=e.clientX;startY=e.clientY;canvas.setPointerCapture(e.pointerId)};
- canvas.onpointerup=e=>{if(Math.hypot(e.clientX-startX,e.clientY-startY)>7){angle+=(e.clientX-startX)*.012;draw();return;}if(current?.previewId)return;const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;let best=-1,dist=Infinity;points.forEach(([px,py],i)=>{const d=Math.hypot((x-px)*r.width,(y-py)*r.height);if(d<dist){best=i;dist=d}});if(best>=0&&dist<Math.max(15,r.width/Math.max(5,current?.cols||5)/1.7)){const now=performance.now(),double=!current?.picker&&lastTap===best&&now-lastTapAt<350;lastTap=double?-1:best;lastTapAt=now;if(double)harvest(best);else tap(best)}else lastTap=-1};
- let keyboardPlot=0;canvas.onkeydown=e=>{if(current?.previewId)return;if(e.key==="Enter"||e.key===" "){e.preventDefault();tap(keyboardPlot)}else if(e.key.startsWith("Arrow")){e.preventDefault();keyboardPlot=Math.max(0,Math.min(points.length-1,keyboardPlot+(e.key==="ArrowRight"||e.key==="ArrowDown"?1:-1)));tap(keyboardPlot)}};
- document.getElementById("plus")!.onclick=()=>{zoom=Math.min(2.5,zoom*1.2);draw()};
- document.getElementById("minus")!.onclick=()=>{zoom=Math.max(.6,zoom/1.2);draw()};
- document.getElementById("fit")!.onclick=()=>{zoom=1;angle=-.085;draw()};
+ const pointers=new Map<number,{x:number;y:number}>();
+ let moved=0,lastTap=-1,lastTapAt=0,frame=0;
+ const scheduleDraw=()=>{if(!frame)frame=requestAnimationFrame(()=>{frame=0;draw()})};
+ const scale=(d:number)=>{zoom=Math.max(.55,Math.min(4,zoom*d));scheduleDraw()};
+ const distance=()=>{const [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)};
+ canvas.onwheel=e=>{e.preventDefault();scale(Math.exp(-e.deltaY*.001))};
+ canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);moved=pointers.size?20:0;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY})};
+ canvas.onpointermove=e=>{const point=pointers.get(e.pointerId);if(!point)return;const before=pointers.size===2?distance():0;const dx=e.clientX-point.x,dy=e.clientY-point.y;moved+=Math.abs(dx)+Math.abs(dy);point.x=e.clientX;point.y=e.clientY;if(before>0)scale(distance()/before);else if(pointers.size===1&&moved>7){angle+=dx*.012;scheduleDraw()}};
+ canvas.onpointercancel=canvas.onlostpointercapture=e=>{pointers.delete(e.pointerId)};
+ canvas.onpointerup=e=>{pointers.delete(e.pointerId);if(moved>7||current?.previewId)return;const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;let best=-1,dist=Infinity;points.forEach(([px,py],i)=>{const d=Math.hypot((x-px)*r.width,(y-py)*r.height);if(d<dist){best=i;dist=d}});if(best>=0&&dist<Math.max(15,r.width/Math.max(5,current?.cols||5)/1.7)){const now=performance.now(),double=!current?.picker&&lastTap===best&&now-lastTapAt<350;lastTap=double?-1:best;lastTapAt=now;if(double)harvest(best);else tap(best)}else lastTap=-1};
+ let keyboardPlot=0;canvas.onkeydown=e=>{if(["+","=","-","Home"].includes(e.key)){e.preventDefault();if(e.key==="Home"){zoom=1;angle=-.085;scheduleDraw()}else scale(e.key==="-"?1/1.3:1.3);return;}if(current?.previewId)return;if(e.key==="Enter"||e.key===" "){e.preventDefault();tap(keyboardPlot)}else if(e.key.startsWith("Arrow")){e.preventDefault();keyboardPlot=Math.max(0,Math.min(points.length-1,keyboardPlot+(e.key==="ArrowRight"||e.key==="ArrowDown"?1:-1)));tap(keyboardPlot)}};
  return(s:Garden,sel:number,cols:number,_animate=-1,previewId:string|string[]="",picker?:Picker)=>{current={s,sel,cols,previewId,picker};draw()};
 }

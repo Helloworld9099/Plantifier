@@ -21,11 +21,12 @@ with sync_playwright() as pw:
     plot(0);p.locator('#plot-actions').wait_for()
     assert 'Harvest' in p.inner_text('#plot-actions') and 'Sunflower' in p.inner_text('#panel')
     assert 'Genes' in p.inner_text('#panel') and p.locator('#panel [data-key="harvest"]').count()==0
-    p.locator('#plus').tap();p.wait_for_timeout(200)
+    assert p.locator('#zoom').count()==0
+    r=canvas.bounding_box();p.mouse.move(r['x']+r['width']/2,r['y']+r['height']/2);p.mouse.wheel(0,-200);p.wait_for_timeout(200)
     before=json.loads(canvas.get_attribute('data-plot-positions'))
     plot(1);p.wait_for_timeout(200)
     assert json.loads(canvas.get_attribute('data-plot-positions'))==before
-    p.locator('#fit').tap();p.wait_for_timeout(500)
+    canvas.focus();canvas.press('Home');p.wait_for_timeout(500)
     # Two taps on the same bed, not a second unrelated selection.
     x,y=coords(0)
     p.touchscreen.tap(x,y);p.touchscreen.tap(x,y)
