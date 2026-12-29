@@ -1,0 +1,52 @@
+.genetic-dialog {
+  border: 0;
+  padding: 0;
+  border-radius: 22px;
+  background: #fffdf6;
+  color: #233f36;
+  width: min(94vw, 910px);
+  max-width: none;
+  max-height: calc(100dvh - 22px);
+  overflow: hidden;
+  box-shadow: 0 18px 70px #142f2a44;
+}
+.genetic-dialog::backdrop { background: #172e2780; }
+.genetic-shell { display: flex; flex-direction: column; min-height: 0; max-height: calc(100dvh - 22px); }
+.genetic-head { display:flex; align-items:center; justify-content:space-between; padding:14px 20px; flex-shrink:0; border-bottom:1px solid #d8e4d3; gap:12px; }
+.genetic-head span { font-size:12px; color:#648070; }
+.genetic-head h2 {font-size:26px;line-height:1.1;overflow-wrap:anywhere;}
+.genetic-dialog .genetic-close {font-size:26px; padding:0; width:44px; height:44px; border-radius:50%; background:#e6eddf;}
+.genetic-body {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); min-height:0; height:min(60dvh,480px);}
+.genetic-stage {display:flex;flex-direction:column;min-width:0;min-height:0;background:radial-gradient(ellipse at center,#e9f4da,#b8d5bd); }
+.genetic-canvas {position:relative;flex:1;min-height:0; overflow:hidden;}
+.genetic-canvas canvas {display:block;width:100%;height:100%;touch-action:none;}
+.genetic-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:8px;}
+.genetic-tabs button {min-height:38px;font-size:13px;padding:6px 4px;background:#f8faf0;white-space:normal;line-height:1.1;}
+.genetic-tabs button[aria-pressed="true"] {background:#205942;color:#fffdf6;}
+.genetic-data {overflow:auto;overscroll-behavior:contain;padding:14px 18px 22px;min-height:0;font-size:14px;}
+.genetic-data h3 {font-size:21px;margin:0 0 8px;}
+.genetic-data h4 {font-size:14px;margin:16px 0 8px;}
+.genetic-data h5 {margin:0 0 6px;font-size:12px;color:#53765f;}
+.genetic-data p {margin:5px 0 10px;}
+.genetic-note {font-size:12px!important;}
+.genetic-empty {padding:10px;background:#f0e9d8;border-radius:8px;}
+.genetic-row,.genetic-alleles {display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid #e6ebdf;}
+.genetic-row span:last-child {text-align:right;}
+.genetic-pair {display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;}
+.genetic-allele {font-size:12px;padding:4px 6px;border-radius:6px;background:#e7eadf;text-align:center;}
+.genetic-allele.expressed {background:#d5eac7;color:#275a37;}
+.genetic-module {background:#eff3e7;border-radius:12px;padding:10px;margin:8px 0;}
+.genetic-color::before {content:"";display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--swatch);border:1px solid #0002;margin-right:5px;}
+.genetic-fallback {position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:28px;color:#426749;font-size:14px;}
+.genetic-dialog button:focus-visible {outline:2px solid #386b55;outline-offset:2px;}
+@media (orientation:portrait), (max-width:600px) {
+  .genetic-dialog {width:min(96vw,560px);}
+  .genetic-body {display:flex;flex-direction:column;height:min(82dvh,720px);}
+  .genetic-stage {flex:0 0 44%;min-height:175px;}
+  .genetic-data {flex:1; }
+  .genetic-head {padding:10px 14px;}
+}
+@media (max-height:440px) and (orientation:landscape) {
+  .genetic-head {padding:6px 14px;}
+  .genetic-body {height:calc(100dvh - 90px);}
+}

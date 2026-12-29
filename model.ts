@@ -11,10 +11,11 @@ const shapes = {
   disc: new T.CylinderGeometry(1, 1, 1, 10),
 };
 type Shape = keyof typeof shapes;
-export function kit(root: T.Group, fx: string[] = []) {
+export type ModelPart = "stem" | "leaf" | "flower" | "fruit";
+export function kit(root: T.Group, fx: string[] = [], getOrgan?:()=>ModelPart) {
   let batches = new Map<
     string,
-    { shape: Shape; matrices: T.Matrix4[]; colors: T.Color[] }
+    { shape: Shape; matrices: T.Matrix4[]; colors: T.Color[]; organ?: ModelPart }
   >();
   function part(
     shape: Shape,
@@ -27,10 +28,11 @@ export function kit(root: T.Group, fx: string[] = []) {
     flat = false,
   ) {
     if (fx.includes("crystal") && shape === "ball") shape = "gem";
-    let b = batches.get(shape);
+    const organ=getOrgan?.(), key=organ?organ+":"+shape:shape;
+    let b = batches.get(key);
     if (!b) {
-      b = { shape, matrices: [], colors: [] };
-      batches.set(shape, b);
+      b = { shape, matrices: [], colors: [], organ };
+      batches.set(key, b);
     }
     let axis = dir.clone().normalize(),
       rot = new T.Quaternion().setFromUnitVectors(Y, axis);
@@ -48,7 +50,7 @@ export function kit(root: T.Group, fx: string[] = []) {
     part("rod", c, a.clone().lerp(b, 0.5), w, d.length(), w, d);
   }
   function finish() {
-    for (let { shape, matrices, colors } of batches.values()) {
+    for (let { shape, matrices, colors, organ } of batches.values()) {
       let metal = fx.includes("metallic"),
         glow = fx.includes("glow");
       let mesh = new T.InstancedMesh(
@@ -65,6 +67,7 @@ export function kit(root: T.Group, fx: string[] = []) {
         mesh.setMatrixAt(i, m);
         mesh.setColorAt(i, colors[i]);
       });
+      if(organ)mesh.userData.organ=organ;
       mesh.castShadow = mesh.receiveShadow = true;
       root.add(mesh);
     }
@@ -133,9 +136,11 @@ export function island() {
   return finish();
 }
 /** Connected, seed-stable modular plant. No recipe-, generation- or name-specific mesh. */
-export function model(g:Plant["g"], blooming=true){
+export function model(g:Plant["g"], blooming=true, tagOrgans=false){
  if(g.version!==2)throw Error("Unsupported genome");
- const root=new T.Group(), {part,rod,finish}=kit(root,g.effects), r=random(g.seed);
+ let currentOrgan:ModelPart="stem";
+ const withOrgan=(organ:ModelPart,fn:()=>void)=>{const prev=currentOrgan;currentOrgan=organ;try{fn()}finally{currentOrgan=prev}};
+ const root=new T.Group(), {part,rod,finish}=kit(root,g.effects,tagOrgans?()=>currentOrgan:undefined), r=random(g.seed);
  const f=g.form,v=g.values,h=v.height,w=.042*v.thickness, n=Math.max(1,Math.round(v.branching));
  const green=g.colors[0], wood=f.body==="tree"||f.stem==="woody"||f.stem==="weeping";
  const stem=wood?"#855033":new T.Color(green).multiplyScalar(.72).getStyle();
@@ -218,8 +223,8 @@ export function model(g:Plant["g"], blooming=true){
   for(let j=1;j<=count;j++){
    const p=a.clone().lerp(b,j/(count+1)),m=choose("leaf",leafIndex++);
    const angle=t+j*(m.arrangement==="opposite"?Math.PI:m.arrangement==="whorled"?2.094:2.4);
-   leaf(p,angle,m,scale);
-   if(m.arrangement==="opposite")leaf(p,angle+Math.PI,m,scale);
+   withOrgan("leaf",()=>{leaf(p,angle,m,scale);
+   if(m.arrangement==="opposite")leaf(p,angle+Math.PI,m,scale)});
   }
  }
  function branch(a:T.Vector3,p:T.Vector3,t:number,width:number){
@@ -272,11 +277,11 @@ export function model(g:Plant["g"], blooming=true){
  // get sites even for a one-stem plant. Their sizes/petal counts are genetic.
  for(let i=0;i<ends.length;i++){
   const {p,dir}=ends[i];
-  bloom(p,dir,choose("flower",flowerIndex++));
-  if(i%2===0||ends.length<3)fruit(p,choose("fruit",fruitIndex++));
+  withOrgan("flower",()=>bloom(p,dir,choose("flower",flowerIndex++)));
+  if(i%2===0||ends.length<3)withOrgan("fruit",()=>fruit(p,choose("fruit",fruitIndex++)));
  }
  // Some genomes express a leafy organ on an otherwise bare/padded stem.
  // Use the other module when the alternating placement had only a single site.
- if(ends.length===1){const {p,dir}=ends[0];bloom(p,dir,g.organs.flower[1]);fruit(p,g.organs.fruit[1]);}
+ if(ends.length===1){const {p,dir}=ends[0];withOrgan("flower",()=>bloom(p,dir,g.organs.flower[1]));withOrgan("fruit",()=>fruit(p,g.organs.fruit[1]));}
  return finish();
 }

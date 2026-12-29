@@ -16,6 +16,7 @@ parser.add_argument('--label',default='Bloom5')
 parser.add_argument('--old-version',default='2.7')
 parser.add_argument('--version',default='2.8')
 parser.add_argument('--version-code',type=int,default=28)
+parser.add_argument('--responsive-brand', action='store_true', help='Set Plantifier label and follow device orientation')
 parser.add_argument('--landscape', action='store_true', help='Set sensorLandscape on the exact 3.2 activity')
 parser.add_argument('--dex',type=Path,help='Optional compiled replacement DEX')
 args=parser.parse_args()
@@ -85,6 +86,9 @@ with zipfile.ZipFile(args.base) as old, zipfile.ZipFile(args.output,'w') as new:
             if args.landscape:
                 import runpy
                 data=runpy.run_path('android/landscape-manifest.py')['patch_orientation'](data)
+            if args.responsive_brand:
+                import runpy
+                data=runpy.run_path('android/responsive-manifest.py')['patch_responsive'](data)
         elif k=='classes.dex':
             if args.dex: data=args.dex.read_bytes()
             for sep in ['/', '.', '-']:

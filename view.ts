@@ -2,11 +2,12 @@ import * as T from "three";
 import { kit, model, island } from "./model";
 import { random } from "./genetics";
 import { stage, type Garden } from "./game";
+import { MapCamera, attachMapGestures, plotAt } from "./map-camera";
 const V = T.Vector3;
 export type Picker = {selected:number[];eligible:boolean[]};
 export function landscape(s: Garden, selected: number, cols: number, picker?:Picker) {
   const root = new T.Group(),
-    { part, rod, finish } = kit(root),
+    { part, finish } = kit(root),
     r = random(27),
     rows = Math.ceil(s.plots.length / cols);
   const W = cols * 1.06,
@@ -27,54 +28,46 @@ export function landscape(s: Garden, selected: number, cols: number, picker?:Pic
       : s.paint === "Twilight"
         ? "#7fb4b1"
         : "#a5cb60";
-  // Continuous low-poly land beyond the purchased garden. Cloud groups
-  // sit above the terrain, leaving visible green gaps at every boundary.
-  box(0,-.55,0,W*3+60,.27,D*3+60,"#83a95f");
-  const distant=random(173);
-  for(let i=0;i<42;i++){
-    const side=i%4,along=(distant()-.5)*2;
-    const x=side<2?(side===0?-1:1)*(W+3+distant()*8):along*(W+11);
-    const z=side>=2?(side===2?-1:1)*(D+3+distant()*8):along*(D+11);
-    part("rock",["#729d53","#8bb467","#9cc275"][i%3],new V(x,-.2,z),1.4+distant()*2,.35+distant()*.7,1.2+distant()*2);
-    if(i%2===0){
-      const cx=x,cz=z,y=2.3+distant()*.8;
-      for(let j=0;j<5;j++)part("ball",j===0?"#e4eef5":"#f3f8ff",new V(cx+(j-2)*.85,y+Math.sin(j*1.6)*.25,cz+distant()*.5),1.25+distant()*.7,.55+distant()*.45,1+distant()*.65);
-    }
+  // The purchased garden is a clearing within a continuous landscape.
+  // Coarse cloud tiles cover the outer world, finer tiles fill its boundaries
+  // and the unpurchased cells in a partially filled final row.
+  const extent=Math.max(W,D)*5+100, distant=random(173);
+  const fog=new T.Group(),fogKit=kit(fog);
+  box(0,-.55,0,extent,.27,extent,"#83a95f");
+  function cloud(x:number,z:number,rx:number,rz:number,edge=false){
+    const y=edge?-.14:.68+distant()*.15, depth=edge?.19:Math.min(1.55,.52+Math.min(rx,rz)*.12);
+    // A continuous soft blanket with smaller overlapping puffs; its raised
+    // edges reveal the land underneath without leaving forgotten empty tiles.
+    fogKit.part("ball","#a9b7c7",new V(x,y,z),rx*(edge?1.04:1.28),depth,rz*(edge?1.04:1.28));
+    for(let i=0;i<3;i++)
+      fogKit.part("ball",i===0?"#becbd7":"#d0dae4",new V(x+(i-1)*rx*(edge?.31:.53),y+(edge?.1:.4)+distant()*(edge?.06:.18),z+(distant()-.5)*rz*(edge?.08:.3)),rx*(edge?.68:.89),depth*1.15,rz*(edge?.93:.96));
   }
+  // Surround every plot-edge square, including unpurchased final-row cells.
+  for(let row=-2;row<rows+2;row++)for(let col=-2;col<cols+2;col++){
+    if(row>=0&&col>=0&&row<rows&&col<cols&&row*cols+col<s.plots.length)continue;
+    const edge=row>=-1&&row<=rows&&col>=-1&&col<=cols;
+    cloud((col+.5)*2.12-W,(row+.5)*2.3-D,1.05,1.14,edge);
+  }
+  // An adaptive, larger scale outer blanket. Four rectangular bands extend
+  // to the visible horizon even in wide landscape and fully zoomed-out views.
+  const X=W+4.24,Z=D+4.6;
+  function band(x0:number,x1:number,z0:number,z1:number){
+    const step=Math.max(6,extent/12), nx=Math.ceil((x1-x0)/step),nz=Math.ceil((z1-z0)/step);
+    const rx=(x1-x0)/nx/2,rz=(z1-z0)/nz/2;
+    for(let row=0;row<nz;row++)for(let col=0;col<nx;col++)
+      cloud(x0+(2*col+1)*rx,z0+(2*row+1)*rz,rx,rz);
+  }
+  band(-extent,-X,-extent,extent);band(X,extent,-extent,extent);
+  band(-X,X,-extent,-Z);band(-X,X,Z,extent);
+  fogKit.finish();
+  fog.traverse(o=>{if(o instanceof T.InstancedMesh){o.material.flatShading=false;o.material.emissive.set("#c9d9ea");o.material.emissiveIntensity=.06;}});
+  root.add(fog);
   box(0, -0.41, 0, W + 0.64, 0.29, D + 0.78, "#986032");
   box(0, -0.12, 0, W + 0.73, 0.18, D + 0.86, turf);
   for (let j = 0; j < 2; j++)
     box(0, 0.45 + j * 0.38, -D - 0.43, W + 0.45, 0.072, 0.075, "#ffedbe");
   for (let i = 0; i <= cols * 2; i++)
     box(i * 1.06 - W, 0.47, -D - 0.43, 0.091, 0.49, 0.1, "#fff0c8");
-  for (let i = 0; i < cols * 3; i++) {
-    let x = (r() - 0.5) * 2 * (W + 1),
-      z = -D - 0.7 - r() * 0.32;
-    part(
-      "rock",
-      i % 2 ? "#78aa56" : "#589557",
-      new V(x, 0.42, z),
-      0.91,
-      0.68 + r() * 0.53,
-      0.8,
-    );
-    if (i % 4 === 0) {
-      rod(new V(x, 0.1, z), new V(x, 2.3, z), 0.14, "#89582f");
-      for (let k = 0; k < 3; k++)
-        part(
-          "rock",
-          ["#7fad47", "#549853", "#96c550"][k],
-          new V(
-            x + 0.43 * Math.cos(k * 2),
-            1.7 + k * 0.42,
-            z + 0.4 * Math.sin(k * 2),
-          ),
-          0.89,
-          0.87,
-          0.86,
-        );
-    }
-  }
   for (let j = 0; j < cols * 12; j++) {
     let x = (r() - 0.5) * 2 * (W + 0.5),
       z = r() > 0.35 ? D + 0.13 + r() * 0.57 : -D - 0.19;
@@ -116,7 +109,7 @@ export function landscape(s: Garden, selected: number, cols: number, picker?:Pic
       for (let k of [-1, 1])
         box(x + 0.89 * d, 0.345, z + 0.89 * k, 0.09, 0.182, 0.09, "#be7641");
     }
-    for (let k = 0; k < 15; k++)
+    for (let k = 0; k < (s.plots.length>180?2:s.plots.length>60?6:15); k++)
       part(
         "rock",
         k % 2 ? "#a96d40" : "#633d2d",
@@ -189,6 +182,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harves
     cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 180),
     world = new T.Group();
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65));
+  world.position.set(0,-1.02,0);
   scene.add(world, new T.HemisphereLight(0xfffbed, 0xffdabe, 1.77));
   let sun = new T.DirectionalLight(0xfff2cd, 2.05);
   sun.position.set(-5, 12, 6);
@@ -196,95 +190,49 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harves
   let preview = false, comparison=false;
   let pts: T.Vector3[] = [],
     plants: T.Group[] = [],
-    angle = -0.085,
-    zoom = 1,
+    orbit = new MapCamera(),
+    specimenOrbit = new MapCamera(),
     W = 1,
     D = 1,
     focus = 0,
     start = 0,
     changed = -1;
+  let projectionDirty=true;
   function resize() {
     let w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h, false);
-    let a = w / h,
-      k =
-        (preview
-          ? Math.max(2.37, (comparison?3.25:1.8) / a)
-          : Math.max((W + 1.5) / (a*(document.body.dataset.garden==="true"?0.65:1)), D * 0.7 + 2.1)) / zoom;
-    Object.assign(cam, { left: -k * a, right: k * a, top: k, bottom: -k });
-    cam.position.set(0, 49, 61);
-    cam.lookAt(0, 0, 0);
-    cam.updateProjectionMatrix();
+    (preview?specimenOrbit:orbit).apply(cam,w,h,W,D,preview,comparison,document.body.dataset.garden==="true");
+    projectionDirty=true;
   }
   new ResizeObserver(resize).observe(canvas);
-  function scale(d: number) {
-    zoom = Math.max(0.55, Math.min(4, zoom * d));
-    resize();
-  }
-  canvas.onwheel = (e) => {
-    e.preventDefault();
-    scale(Math.exp(-e.deltaY * 0.001));
-  };
-  let pointers = new Map<number, T.Vector2>(),
-    moved = 0;
-  function dist() {
-    let [a, b] = pointers.values();
-    return a.distanceTo(b);
-  }
-  canvas.onpointerdown = (e) => {
-    canvas.setPointerCapture(e.pointerId);
-    moved = pointers.size ? 20 : 0;
-    pointers.set(e.pointerId, new T.Vector2(e.clientX, e.clientY));
-  };
-  canvas.onpointermove = (e) => {
-    let p = pointers.get(e.pointerId);
-    if (!p) return;
-    let before = pointers.size === 2 ? dist() : 0;
-    moved += Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y);
-    if (!before) angle += (e.clientX - p.x) * 0.009;
-    p.set(e.clientX, e.clientY);
-    if (before) scale(dist() / before);
-  };
-  canvas.onpointercancel = canvas.onlostpointercapture = (e) => {
-    pointers.delete(e.pointerId);
-  };
+  function scale(d:number){(preview?specimenOrbit:orbit).scale(d);resize()}
   let lastTap=-1,lastTapAt=0;
-  canvas.onpointerup = (e) => {
-    pointers.delete(e.pointerId);
-    if (moved > 6 || preview) return;
-    let rect = canvas.getBoundingClientRect(),
-      ray = new T.Raycaster();
-    ray.setFromCamera(
-      new T.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        1 - ((e.clientY - rect.top) / rect.height) * 2,
-      ),
-      cam,
-    );
-    let p = ray.ray.intersectPlane(new T.Plane(new V(0, 1, 0), -(world.position.y+0.39)), new V());
-    if (!p) return;
-    world.worldToLocal(p);
-    let i = pts.findIndex(
-      (q) => Math.abs(q.x - p.x) < 1.06 && Math.abs(q.z - p.z) < 1.14,
-    );
-    if(i>=0){const now=performance.now(),double=document.body.dataset.picking!=="true"&&lastTap===i&&now-lastTapAt<350;
-      lastTap=double?-1:i;lastTapAt=now;if(double)harvest(i);else tap(i);}
-    else lastTap=-1;
-  };
+  const pointers=attachMapGestures(canvas,{
+    get camera(){return preview?specimenOrbit:orbit},
+    changed:resize,
+    pan:(dx,dy)=>{if(!preview)orbit.pan(dx,dy,cam,canvas.clientHeight,W,D)},
+    tap:(x,y)=>{
+      if(preview)return;
+      const i=plotAt(canvas,cam,world,pts,x,y);
+      if(i>=0){const now=performance.now(),double=document.body.dataset.picking!=="true"&&lastTap===i&&now-lastTapAt<350;
+        lastTap=double?-1:i;lastTapAt=now;if(double)harvest(i);else tap(i);}
+      else lastTap=-1;
+    }
+  });
   let keyboardPlot=0;
-  canvas.onkeydown=e=>{if(["+","=","-","Home"].includes(e.key)){e.preventDefault();if(e.key==="Home"){angle=-.085;zoom=1;resize()}else scale(e.key==="-"?1/1.3:1.3);return;}if(preview)return;if(e.key==="Enter"||e.key===" "){e.preventDefault();tap(keyboardPlot)}else if(["ArrowRight","ArrowLeft","ArrowUp","ArrowDown"].includes(e.key)){e.preventDefault();keyboardPlot=Math.max(0,Math.min(pts.length-1,keyboardPlot+(e.key==="ArrowRight"||e.key==="ArrowDown"?1:-1)));tap(keyboardPlot)}};
+  canvas.onkeydown=e=>{if(["+","=","-","Home"].includes(e.key)){e.preventDefault();if(e.key==="Home"){(preview?specimenOrbit:orbit).reset();resize()}else scale(e.key==="-"?1/1.3:1.3);return;}if(preview)return;if(e.key==="Enter"||e.key===" "){e.preventDefault();tap(keyboardPlot)}else if(["ArrowRight","ArrowLeft","ArrowUp","ArrowDown"].includes(e.key)){e.preventDefault();keyboardPlot=Math.max(0,Math.min(pts.length-1,keyboardPlot+(e.key==="ArrowRight"||e.key==="ArrowDown"?1:-1)));tap(keyboardPlot)}};
   let last = -100,
     reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   renderer.setAnimationLoop((t) => {
     if (document.body.dataset.scanning==="true"||document.getElementById("world")?.hidden) return;
     if (t - last < (pointers.size ? 16 : 48)) return;
     last = t;
-    world.rotation.y = comparison?0:angle;
+    world.rotation.y = 0;
     world.position.set(0, -1.02, 0);
     plants.forEach((p, i) => {
-      p.rotation.y=comparison?angle:0;
+      p.rotation.y=0;
       p.rotation.z = reduced ? 0 : 0.023 * Math.sin(i * 7 + t * 0.0016);
       p.scale.setScalar(
         p.userData.size *
@@ -294,7 +242,10 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harves
       );
     });
     renderer.render(scene, cam);
-    canvas.dataset.plotPositions=JSON.stringify(pts.map(p=>{const q=world.localToWorld(p.clone()).project(cam);return [(q.x+1)/2,(1-q.y)/2]}));
+    if(projectionDirty){
+      projectionDirty=false;
+      canvas.dataset.plotPositions=JSON.stringify(pts.map(p=>{const q=world.localToWorld(p.clone()).project(cam);return [(q.x+1)/2,(1-q.y)/2]}));
+    }
   });
   return (
     s: Garden,
@@ -312,8 +263,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harves
     });
     world.clear();
     if (preview !== !!previewId || comparison!==Array.isArray(previewId)) {
-      angle = -0.085;
-      zoom = 1;
+      specimenOrbit.reset();
     }
     preview = !!previewId;
     comparison=Array.isArray(previewId);
@@ -348,7 +298,7 @@ export function view(canvas: HTMLCanvasElement, tap: (i: number) => void, harves
       let g = s.plants[b.id].g,
         k = stage(b),
         p = new T.Group();
-      if (k < 2 || (s.plots.length > 35 && zoom < 1.3 && k < 3)) {
+      if (k < 2 || (s.plots.length > 35 && orbit.zoom < 1.3 && k < 3)) {
         let { part, finish } = kit(p);
         part(
           "rock",

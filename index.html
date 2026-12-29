@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Pollen · Garden</title>
+    <title>Plantifier · Garden</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <meta name="theme-color" content="#235642" />
   </head>
@@ -16,15 +16,16 @@
             d="M15 29v-7C6 23 2 17 2 10q12-1 15 9Q16 3 30 3q1 16-12 17v9z"
           />
         </symbol>
+      <symbol id="coin-shape" viewBox="0 0 16 16"><path fill="#754718" d="M5 1h6v1h2v2h1v8h-1v2h-3v1H5v-1H3v-2H2V4h1V2h2z"/><path fill="#e7a329" d="M5 2h6v1h2v9h-2v2H5v-1H3V4h2z"/><path fill="#ffdc68" d="M5 3h5v1h2v7h-2v1H5v-1H4V5h1z"/><path fill="#b97c19" d="M7 5h2v6H7z"/><path fill="#fff3a9" d="M5 4h3v1H5z"/></symbol>
       </defs>
     </svg>
     <header>
       <strong
-        ><svg><use href="#leaf" /></svg>Pollen</strong
+        ><svg><use href="#leaf" /></svg>Plantifier</strong
       ><span id="tier"></span>
       <div class="grow"></div>
-      <span id="weather" hidden></span><span class="coin-balance"><svg class="coin-icon" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path fill="#754718" d="M5 1h6v1h2v2h1v8h-1v2h-3v1H5v-1H3v-2H2V4h1V2h2z"/><path fill="#e7a329" d="M5 2h6v1h2v9h-2v2H5v-1H3V4h2z"/><path fill="#ffdc68" d="M5 3h5v1h2v7h-2v1H5v-1H4V5h1z"/><path fill="#b97c19" d="M7 5h2v6H7z"/><path fill="#fff3a9" d="M5 4h3v1H5z"/></svg><b id="coins"></b></span
-      ><button id="settings" aria-label="Settings" title="Settings">⚙</button>
+      <span id="weather" hidden></span><span class="coin-balance"><svg class="coin-icon" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><use href="#coin-shape"/></svg><b id="coins"></b></span
+      ><button id="harvest-basket" data-key="tab:Harvests" aria-label="Harvest inventory" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10h18l-2 10H5L3 10zM8 10l4-7 4 7M8 14v3m4-3v3m4-3v3"/></svg><span id="harvest-count"></span></button><button id="settings" aria-label="Settings" title="Settings">⚙</button>
     </header>
     <main>
       <section id="world">

@@ -20,7 +20,9 @@ with sync_playwright() as pw:
     assert not p.locator('#day').is_visible() and not p.locator('#weather').is_visible()
     plot(0);p.locator('#plot-actions').wait_for()
     assert 'Harvest' in p.inner_text('#plot-actions') and 'Sunflower' in p.inner_text('#panel')
-    assert 'Genes' in p.inner_text('#panel') and p.locator('#panel [data-key="harvest"]').count()==0
+    assert 'Quick traits' in p.inner_text('#panel') and p.locator('#panel [data-key="harvest"]').count()==0
+    assert p.locator('#plot-actions button').all_text_contents()==['Harvest','18Sell','Genetics'] or p.locator('#plot-actions button').count()==3
+    assert p.locator('.growth-label').inner_text().endswith('Mature')
     assert p.locator('#zoom').count()==0
     r=canvas.bounding_box();p.mouse.move(r['x']+r['width']/2,r['y']+r['height']/2);p.mouse.wheel(0,-200);p.wait_for_timeout(200)
     before=json.loads(canvas.get_attribute('data-plot-positions'))

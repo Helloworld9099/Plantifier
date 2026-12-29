@@ -422,10 +422,11 @@ export function observe(
 }
 /** Land is priced in five-plot bands to preserve the old five-plot price.
  * Bounds protect local saves and the renderer from oversized purchases. */
-export const MAX_PLOTS = 1000;
+export const MAX_PLOTS = 1009;
+export const MAX_LAND_PURCHASE = 999;
 export function landCost(current: number, quantity: number) {
   check(Number.isSafeInteger(current) && current >= 10 && current <= MAX_PLOTS &&
-    Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= MAX_PLOTS - current,
+    Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= Math.min(MAX_LAND_PURCHASE,MAX_PLOTS - current),
     "Choose a valid number of plots");
   let cost = 0;
   for (let i = 0; i < quantity; i++) cost += 6 * Math.floor((current + i) / 5);

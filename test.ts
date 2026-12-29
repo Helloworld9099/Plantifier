@@ -217,12 +217,12 @@ test("land purchase presets, custom amounts, and old five-plot price are support
 test("land purchase validates bounds and funds atomically; bulk pricing cannot be exploited",()=>{
   const s=fresh(0);
   const old=JSON.stringify(s);
-  for(const invalid of ["0","-1","3.5","1e2","NaN","1001","Infinity"])
+  for(const invalid of ["0","-1","3.5","1e2","NaN","1000","1001","Infinity"])
     assert.throws(()=>act(s,"land",0,invalid));
   assert.throws(()=>act(s,"land",0,"100"));
   assert.equal(JSON.stringify(s),old);
   assert.equal(landCost(10,100),Array.from({length:100},(_,i)=>landCost(10+i,1)).reduce((a,b)=>a+b,0));
-  s.coins=1e9;act(s,"land",0,String(MAX_PLOTS-s.plots.length));
+  s.coins=1e9;assert.equal(MAX_PLOTS-s.plots.length,999);act(s,"land",0,String(MAX_PLOTS-s.plots.length));
   const atLimit=JSON.stringify(s);
   assert.throws(()=>act(s,"land",0,"1"));assert.equal(JSON.stringify(s),atLimit);
   assert.equal(decode(atLimit).plots.length,MAX_PLOTS);

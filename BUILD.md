@@ -1,3 +1,14 @@
+# Plantifier 3.4 — Responsive world and interactive genetics
+
+- Full touch orbit (yaw and pitch), two-finger pan/pinch, pointer picking, center zoom, keyboard access, and a continuous cloud-covered unowned map with visible plot surfaces. Stable camera state across plant selection and both screen orientations; no static zoom buttons.
+- Simplified garden controls: Harvest, Sell with pixel coin price, and Genetics. Harvest inventory still sells produce without clogging the plot card. Full maturity is marked Mature. Right card is a concise stat and trait summary.
+- Genetics uses the actual existing procedural plant geometry, separated by organ. Flower highlighted by default, other parts shaded; tap or choose organ tabs to see actual game alleles, traits and modules. No fabricated biological claims; no-WebGL devices have a labeled data fallback.
+- Responsive portrait and landscape. App name Plantifier, device orientation no longer forced. Market removes redundant ownership and custom-amount copy; allows 999 additional plots at the initial 10 plots while preserving bounded saves (1009 total).
+- Validate with `npm test`, `npm run build`, `plantifier-34-test.py`, `landscape-test.py`, `mobile.py`, `autosave-test.py`, `sale-motion-test.py`, and `scanner-auto-test.py`.
+- Android update of signed Test33 3.3: `BASE_APK=/path/to/Plantifier-3.3-Test.apk SIGNING_KEY=/path/to/existing-test.p12 SIGNING_PASS_FILE=/path/to/password APKSIGNER_JAR=/path/to/apksigner.jar bash pack-3.4.sh`. Do not change package ID or signer. Native label/orientation patch preserves components, DEX, model assets, and save storage. Browser checks are not physical-phone verification.
+
+---
+
 # Plantifier / Pollen 3.3 — Landscape, automatic scanner and sale feedback
 - Garden is one map with land beneath cloud banks, centered zoom, tap-to-select, left contextual actions and right growth/stat/gene details. Double-tap a mature harvestable bed uses the same guarded save transaction as the Harvest button. Active breeding parents remain locked.
 - Zoom controls removed; pinch/wheel and keyboard zoom remain centered in both renderers. A committed whole-plant sale plays a cream smoke puff at its actual projected bed, then a short arc of pixel coins into the HUD. Reduced motion uses a static message instead.

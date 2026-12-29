@@ -36,7 +36,7 @@ with sync_playwright() as pw:
  tap("tab:Breed");plot(1);assert "Choose a mature plant" in p.locator("#toast").inner_text()
  plot(0);assert "second parent" in p.locator("#breed-picker").inner_text()
  plot(9);p.locator(".punnett").wait_for();tap("cross");p.locator(".breeding-job").first.wait_for()
- tap("tab:Garden");plot(0);assert p.locator('[data-key="whole"]').count()==0
+ tap("tab:Garden");plot(0);assert p.locator('[data-key="whole"]').is_disabled()
  p.reload();jobs();assert "In progress" in p.inner_text("#panel")
  tap("tab:Settings");tap("skip:60");jobs();assert "Ready seeds" in p.inner_text("#panel")
  child=p.locator(".breeding-status [data-key^='inspect:']").first.get_attribute("data-key").split(":")[1]

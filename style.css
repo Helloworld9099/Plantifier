@@ -624,3 +624,27 @@ body[data-garden="true"] #zoom button{min-height:34px;background:#fffdf5ef}
 .sale-coin{position:absolute;display:block;width:23px;height:23px;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 0 #72521d)}
 .sale-coin .coin-icon{width:100%;height:100%;display:block}
 @media(prefers-reduced-motion:reduce){.sale-fx{display:none!important}}
+/* 3.4: responsive world controls and restrained plant statistics. */
+#harvest-basket[hidden]{display:none!important}
+#harvest-basket{display:inline-flex;align-items:center;gap:3px;padding:5px 7px;min-height:36px;background:#e9efe1;font-size:12px}
+#harvest-basket svg{width:22px;height:22px;margin:0}
+body[data-garden="true"] header strong{font-size:clamp(19px,3.6vw,25px)}
+body[data-garden="true"] header{width:100%;max-width:none;gap:8px}
+.sell-plant{display:grid;grid-template-rows:auto auto;place-items:center;gap:0}
+.sale-quote{display:flex;flex-direction:column;align-items:center;gap:0;font-size:12px;font-variant-numeric:tabular-nums;color:#315844}
+.quote-coin{width:18px;height:18px;display:block;margin:0}
+body[data-garden="true"] #plot-actions button.sell-plant{padding:5px 8px;min-height:62px}
+.land-custom-heading{justify-content:center}
+.land-custom-heading output{font-size:32px}
+.land-presets button{touch-action:manipulation}
+.land-presets button:active{transform:scale(.97)}
+.land-market .land-presets{margin:8px 0 14px}
+body[data-garden="true"] #panel h3{margin:8px 0 4px}
+@media(orientation:portrait){
+ body[data-garden="true"] #panel,body[data-garden="true"] #plot-actions{top:auto;bottom:8px;max-height:39%;padding:10px}
+ body[data-garden="true"] #plot-actions{width:38%;left:8px}
+ body[data-garden="true"] #panel{width:55%;right:8px}
+ body[data-garden="true"] #panel h2{font-size:18px}
+ body[data-garden="true"] header{padding:6px 8px}
+ body[data-garden="true"] header strong svg{width:24px;height:24px}
+}

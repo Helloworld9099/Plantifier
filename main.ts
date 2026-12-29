@@ -6,6 +6,7 @@ import "@fontsource/fraunces/latin-600.css";
 import "./style.css";
 import {pedigree} from "./lineage";
 import { view } from "./view";
+import {openGenetics} from "./genetics-viewer";
 import {plotScreenPoint,playSale} from "./sale-motion";
 import {softwareView, specimenThumbnail} from "./preview-fallback";
 import {
@@ -23,7 +24,7 @@ import {
   tick,
   decode,
   observe,
-  MAX_PLOTS,
+  MAX_PLOTS, MAX_LAND_PURCHASE,
   landCost, isBreeding, hasLiveCopy,
   type Garden,
   type Spec,
@@ -83,6 +84,7 @@ let s = fresh(),
 let gardenSelected=false;
 let lastCommitted:string|undefined;
 let deferredFeedback=false, queuedToast="";
+let marketInteracting=false,landTarget=0;
 let picking=false, pickerParents:number[] = [], dexTab:"hybrids"|"observed"="hybrids", journalPage=0, dexQuery={hybrids:"",observed:""}, observedDetail=-1, landFrame=0,
   token = "",
   net: any = null,
@@ -151,6 +153,9 @@ catch { draw=softwareView(el("garden-canvas") as HTMLCanvasElement,choose,harves
 function header() {
   el("tier").textContent = tier(s);
   el("coins").textContent = s.coins.toLocaleString("en-US");
+  const harvests=s.batches.reduce((n,batch)=>n+batch.n,0);
+  el("harvest-basket").hidden=harvests===0;
+  el("harvest-count").textContent=harvests.toLocaleString("en-US");
   el("coins").setAttribute("aria-label",s.coins+" coins");
   el("weather").textContent = season(s.time) + ", " + weather(s.time);
   el("day").textContent =
@@ -222,29 +227,29 @@ function parentSummary(p:Spec,i:number){
 }
 function gardenActions(){
  const x=s.plots[sel],p=s.plants[x.id],busy=p&&isBreeding(s,p.id);
- let left="";
- if(p){
-  const percent=Math.max(1,Math.round(x.growth*100)),k=stage(x);
-  const phase=k===4?(p.g.organs.fruit.some(o=>o.shape!=="none")?"Fruiting":p.g.organs.flower.some(o=>o.shape!=="none")?"Flowering":"Mature"):["Seed","Sprout","Young","Mature"][k];
-  left=(busy?"<p class='breeding-lock'>Breeding in progress</p>":"")+
-   row(!busy&&x.growth>=1?btn("harvest","Harvest",true):!busy&&x.growth<1?btn("water","Water",true):"",!busy&&stage(x)>=3?btn("parent","Breed"):"",
-    !busy&&stage(x)>=3&&p.generation&&p.discovered?btn("inspect:"+p.id,"Name hybrid"):"",
-    !busy&&stage(x)>=3?btn("propagate","Propagate (2)"):"",btn("inspect:"+p.id,p.discovered?"Genetics":"Seed details"),
-    !busy&&stage(x)>=3?btn("whole","Sell plant ("+unit(s,p,x.quality)*2+")"):"");
- }else left+="<h2>Plant a seed</h2>"+(s.seeds.length?drop("seedbag","Choose seed",s.seeds.map(k=>[k,s.plants[k].discovered?s.plants[k].name:"Unrevealed hybrid seed"]),s.seeds.at(-1)):"")+row(s.seeds.length?btn("plant","Plant seed",true):"",btn("buy:0","Free sunflower"));
- const produce=s.batches.length?'<details class="produce"><summary>Sell harvested produce</summary>'+s.batches.map((batch,i)=>{const plant=s.plants[batch.id],price=unit(s,plant,batch.q)*batch.n;return line(esc(plant.name)+' × '+batch.n,btn('sell:'+i,'Sell · '+price.toLocaleString('en-US'),true))}).join('')+'</details>':"";
- return left+produce;
+ if(!p)return "<h2>Plant a seed</h2>"+(s.seeds.length?drop("seedbag","Choose seed",s.seeds.map(k=>[k,s.plants[k].discovered?s.plants[k].name:"Unrevealed hybrid seed"]),s.seeds.at(-1)):"")+row(s.seeds.length?btn("plant","Plant seed",true):"",btn("buy:0","Free sunflower"));
+ const harvestable=!busy&&x.growth>=1,saleable=!busy&&stage(x)>=3;
+ const price=unit(s,p,x.quality)*2;
+ const coin='<svg class="quote-coin" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><use href="#coin-shape"/></svg>';
+ return (busy?"<p class='breeding-lock'>Breeding</p>":"")+row(
+   '<button data-key="harvest" class="primary" '+(harvestable?"":"disabled")+'>Harvest</button>',
+   '<button class="sell-plant" data-key="whole" '+(saleable?"":"disabled")+' aria-label="Sell plant for '+price+' coins"><span class="sale-quote"><b>'+price.toLocaleString("en-US")+'</b>'+coin+'</span><span>Sell</span></button>',
+   p.discovered?btn("genetics:"+p.id,"Genetics"):""
+ );
+}
+function harvestInventory(){
+ return '<section class="harvest-inventory"><h2>Harvests</h2>'+ (s.batches.length?s.batches.map((batch,i)=>{const plant=s.plants[batch.id],price=unit(s,plant,batch.q)*batch.n;return line(esc(plant.name)+" × "+batch.n,btn("sell:"+i,"Sell · "+price.toLocaleString("en-US"),true))}).join(""):"<p>No harvests yet.</p>")+btn("back","Back to garden")+'</section>';
 }
 function garden(){
  const x=s.plots[sel],p=s.plants[x.id];
- if(!p)return "<h2>Empty plot</h2><p>Choose a seed from the left.</p>";
+ if(!p)return "<h2>Empty plot</h2>";
  const k=stage(x),percent=Math.max(1,Math.round(x.growth*100));
- const g=p.g,phase=k===4?(g.organs.fruit.some(o=>o.shape!=="none")?"Fruiting":g.organs.flower.some(o=>o.shape!=="none")?"Flowering":"Mature"):["Seed","Sprout","Young","Mature"][k];
- const readable=(key:string)=>key.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/^./,c=>c.toUpperCase());
+ const g=p.g,phase=x.growth>=1?"Mature":["Seed","Sprout","Young","Growing"][Math.min(3,k)];
+ const stats=[["Yield",g.values.yield],["Growth time",g.values.growthMinutes],["Value",g.values.value]];
  return "<small>Plot "+(sel+1)+"</small><h2>"+esc(p.name)+"</h2><div class='growth-label'><b>"+percent+"%</b><span>"+phase+"</span></div><progress aria-label='Growth' value='"+percent+"' max='100'></progress>"+
  (isBreeding(s,p.id)?"<p class='breeding-lock'>Breeding in progress</p>":"")+
- (p.discovered?"<h3>Stats</h3>"+Object.entries(g.values).map(([key,value])=>line(esc(readable(key)),esc(Number(value.toFixed(2))))).join("")+
- "<h3>Genes</h3>"+Object.entries(g.pairs).map(([key,alleles])=>line(esc(readable(key)),esc(alleles.join(" · ")))).join("")+
+ (p.discovered?"<h3>Stats</h3>"+stats.map(([key,value])=>line(esc(key),esc(typeof value==="number"?Number(value.toFixed(2)):value))).join("")+
+ "<h3>Quick traits</h3>"+line("Body",esc(g.form.body))+line("Leaf",esc(g.form.leaf))+line("Flower",esc(g.form.petal))+line("Rarity",esc(g.rarity))+
  (g.effects.length?line("Mutations",esc(g.effects.join(", "))):""):"<p>Traits revealed at maturity.</p>");
 }
 function breedingPanel(){
@@ -276,16 +281,16 @@ function breed(){
  '<p>Parents stay in the garden. Plant the resulting seed to discover its appearance.</p></section>';
 }
 function market() {
-  const remaining = MAX_PLOTS - s.plots.length;
+  const remaining = Math.min(MAX_LAND_PURCHASE,MAX_PLOTS - s.plots.length);
   if (!remaining) return '<h2>Land expansion</h2><p>Your garden has reached its '+MAX_PLOTS.toLocaleString('en-US')+'-plot limit.</p>';
   landQty = Math.max(1, Math.min(remaining, landQty));
   const cost = landCost(s.plots.length, landQty);
   const presets = [1,5,10,100].map(n=>
     '<button type="button" class="land-preset" data-key="land-preset:'+n+'" aria-pressed="'+(n===landQty)+'" '+(n>remaining?'disabled':'')+'>'+n+'</button>'
   ).join('');
-  return '<section class="land-market"><h2>Buy more land</h2><p>'+s.plots.length.toLocaleString('en-US')+' plots owned</p>'+
-    '<div class="land-custom"><div class="land-custom-heading"><label for="land-quantity">Custom amount</label><output id="land-amount" for="land-quantity">'+landQty.toLocaleString('en-US')+'</output></div>'+
-    '<input type="range" id="land-quantity" min="1" max="'+remaining+'" step="1" value="'+landQty+'" aria-describedby="land-cost">'+
+  return '<section class="land-market"><h2>Buy more land</h2>'+
+    '<div class="land-custom"><div class="land-custom-heading"><output id="land-amount" for="land-quantity">'+landQty.toLocaleString('en-US')+'</output></div>'+
+    '<input type="range" id="land-quantity" aria-label="Number of plots to buy" min="1" max="'+remaining+'" step="1" value="'+landQty+'" aria-describedby="land-cost">'+
     '<div class="land-range"><span>1 plot</span><span>'+remaining.toLocaleString('en-US')+' plots</span></div>'+
     '<div class="land-presets" aria-label="Quick quantities">'+presets+'</div>'+
     '<div class="land-summary"><span id="land-cost" aria-live="polite">'+cost.toLocaleString('en-US')+' coins</span>'+
@@ -302,14 +307,15 @@ function updateLandSlider() {
   purchase.textContent='Buy '+landQty.toLocaleString('en-US')+' '+(landQty===1?'plot':'plots');
   purchase.disabled=cost>s.coins||landFrame!==0;
   document.querySelectorAll<HTMLButtonElement>(".land-preset").forEach(button=>
-    button.setAttribute("aria-pressed", String(Number(button.dataset.key?.split(":")[1])===landQty)));
+    button.setAttribute("aria-pressed", String(Number(button.dataset.key?.split(":")[1])===(landFrame&&landTarget?landTarget:landQty))));
 }
 function animateLand(target:number){
  cancelAnimationFrame(landFrame);landFrame=0;
  const slider=field("land-quantity"),from=Number(slider.value),to=Math.min(Number(slider.max),Math.max(1,target));
  if(matchMedia("(prefers-reduced-motion: reduce)").matches||from===to){slider.value=String(to);updateLandSlider();return;}
+ landTarget=to;
  const start=performance.now();
- function step(now:number){if(!slider.isConnected){landFrame=0;return;}const t=Math.min(1,(now-start)/420),ease=1-Math.pow(1-t,3);slider.value=String(Math.round(from+(to-from)*ease));landFrame=t<1?requestAnimationFrame(step):0;updateLandSlider();}
+ function step(now:number){if(!slider.isConnected){landFrame=0;landTarget=0;return;}const t=Math.min(1,(now-start)/420),ease=1-Math.pow(1-t,3);slider.value=String(Math.round(from+(to-from)*ease));landFrame=t<1?requestAnimationFrame(step):0;if(t>=1)landTarget=0;updateLandSlider();}
  landFrame=requestAnimationFrame(step);updateLandSlider();
 }
 let modelStatus="Preparing scanner model", modelPreparing=false;
@@ -361,7 +367,7 @@ function render(anim=-1){
  panel.hidden=gardenScreen&&!gardenSelected;
  panel.innerHTML=visiting?"<h2>Visiting a garden</h2>"+btn("refresh","Return to my garden"):
  tab==="Details"?family(s.plants[inspect])+btn("back","Back to garden"):
- ({Garden:garden,Breed:breedingPanel,"Plant-o-pedia":library,ObservedDetails:observedInfo,Market:market,Settings:settings} as Record<string,()=>string>)[tab]();
+ ({Garden:garden,Breed:breedingPanel,Harvests:harvestInventory,"Plant-o-pedia":library,ObservedDetails:observedInfo,Market:market,Settings:settings} as Record<string,()=>string>)[tab]();
  if(previousBag&&el("seedbag")&&s.seeds.includes(previousBag))field("seedbag").value=previousBag;
  if(previousSearch&&el("journal-search"))field("journal-search").focus();
  thumbnails();
@@ -391,12 +397,12 @@ function endFeedback(success:boolean){
   const message=queuedToast;queuedToast="";
   if(success&&message)toast(message);
 }
-const safeWhenBroken=new Set(["tab","plot","back","inspect","journal-prev","journal-next","land-preset","export","import","reset","pick-parents","cancel-picker","breed-jobs","self-cross","parent","dex-tab","observed"]);
+const safeWhenBroken=new Set(["tab","plot","back","inspect","genetics","journal-prev","journal-next","land-preset","export","import","reset","pick-parents","cancel-picker","breed-jobs","self-cross","parent","dex-tab","observed"]);
 const nativeAndroid=(window as any).PollenAndroid
 const pending=new Map<string,(r:any)=>void>();let seq=0
 ;(window as any).pollenReply=(id:string,r:any)=>{pending.get(id)?.(r);pending.delete(id)}
 ;(window as any).pollenProgress=(msg:string)=>{if(scanner.isOpen)scanner.progress(msg);else{modelStatus=msg;el("model-status")?.replaceChildren(msg)}}
-;(window as any).pollenBack=()=>{if(scanner.isOpen){scanner.close();return}picking=false;tab="Garden";inspect="";render()}
+;(window as any).pollenBack=()=>{if(scanner.isOpen){scanner.close();return}const dialog=document.querySelector<HTMLElement>(".genetic-dialog .genetic-close");if(dialog){dialog.click();return}picking=false;tab="Garden";inspect="";render()}
 ;(window as any).pollenScannerBackground=()=>{if(scanner.isOpen)scanner.close();void checkpoint(false)}
 async function request(path: string, body: BodyInit, signal?:AbortSignal) {
  if(nativeAndroid){
@@ -500,6 +506,9 @@ async function run(key: string) {
     case "plot":
       choose(n);
       return;
+    case "genetics":{
+      const spec=s.plants[arg];if(spec?.discovered)openGenetics(spec);return;
+    }
     case "scan":
       if(!net)await persist();
       if(net)throw Error("Return to your local garden to scan a plant.");
@@ -507,7 +516,7 @@ async function run(key: string) {
       void scanner.start();
       return;
     case "tab":
-      if (!tabs.includes(arg) && arg !== "Settings") return;
+      if (!tabs.includes(arg) && arg !== "Settings" && arg !== "Harvests") return;
       if(arg==="Breed"){openPicker();return;}
       picking=false; cancelAnimationFrame(landFrame);landFrame=0;
       tab = arg;
@@ -520,6 +529,7 @@ async function run(key: string) {
       return;
     }
     case "land": {
+      if(landFrame)return;
       const quantity = arg === "custom" ? landQty : Number(arg);
       const cost=landCost(s.plots.length,quantity);
       if(cost>s.coins)throw Error("Not enough coins");
@@ -678,7 +688,7 @@ async function run(key: string) {
       if (child) {
         toast("Propagated seed saved");
       } else if(k==="cross"){a=b=-1;toast("Breeding started. Your seed will be saved when ready.");}
-      else if (k === "harvest") toast("Harvest collected · sell from Garden");
+      else if (k === "harvest") toast("Harvest collected");
       else if (k === "buy" || k === "line" || k==="reseed")
         toast("Seed added to your seed box");
       if (["plant", "harvest", "decorate"].includes(k)) anim = sel;
@@ -699,7 +709,7 @@ function failure(e: any) {
   toast(e.message || "Action failed");
 }
 document.addEventListener("click", async (e) => {
-  if((e.target as HTMLElement).closest("#live-scanner"))return;
+  if((e.target as HTMLElement).closest("#live-scanner")||(e.target as HTMLElement).closest("[data-genetics-viewer]"))return;
   let key = (e.target as HTMLElement).closest("button")?.dataset.key;
   if (!key || locked || !ready) return;
   locked=true;beginFeedback();
@@ -710,13 +720,14 @@ document.addEventListener("click", async (e) => {
   }finally{locked=false}
 });
 el("settings").dataset.key = "tab:Settings";
-el("layout").onclick = () => {
-  compact = !compact;
-  render();
-};
-document.addEventListener("pointerdown",e=>{if((e.target as HTMLElement).id==="land-quantity"&&landFrame){cancelAnimationFrame(landFrame);landFrame=0;updateLandSlider()}});
+
+document.addEventListener("pointerdown",e=>{
+ if((e.target as HTMLElement).closest(".land-market"))marketInteracting=true;
+ if((e.target as HTMLElement).id==="land-quantity"&&landFrame){cancelAnimationFrame(landFrame);landFrame=0;landTarget=0;updateLandSlider()}
+});
+for(const type of ["pointerup","pointercancel"])document.addEventListener(type,()=>{marketInteracting=false});
 document.addEventListener("input", (e) => {
-  if((e.target as HTMLElement).id==="land-quantity"){cancelAnimationFrame(landFrame);landFrame=0;updateLandSlider();}
+  if((e.target as HTMLElement).id==="land-quantity"){cancelAnimationFrame(landFrame);landFrame=0;landTarget=0;updateLandSlider();}
   if((e.target as HTMLElement).id==="journal-search"){dexQuery[dexTab]=(e.target as HTMLInputElement).value;journalPage=0;el("dex-results").innerHTML=dexResults();thumbnails();}
 });
 document.addEventListener("change", async (e) => {
@@ -801,7 +812,7 @@ async function checkpoint(refresh:boolean){
     if(s.stamp!==oldStamp)await persist();
     if(refresh&&!document.hidden&&!scanner.isOpen){
       const changed=s.plots.findIndex((b,i)=>stage(b)!==before[i]);
-      if(!landFrame&&!document.activeElement?.matches("input,select,textarea")&&!document.querySelector("details[open]"))render(changed);
+      if(!landFrame&&!marketInteracting&&!document.activeElement?.matches("input,select,textarea")&&!document.querySelector("details[open]"))render(changed);
       else header();
     }
   }catch(e){rollback();if(!document.hidden&&!scanner.isOpen)render();failure(e)}
