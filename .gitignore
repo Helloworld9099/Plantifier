@@ -17,3 +17,7 @@ __pycache__/
 *.db
 *.db-shm
 *.db-wal
+
+unsigned.apk
+aligned.apk
+new.apk

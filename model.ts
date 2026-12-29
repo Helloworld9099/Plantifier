@@ -148,18 +148,29 @@ export function model(g: Plant["g"], blooming = true) {
     w = 0.043 * v.thickness,
     wood = tree || vine || g.effects.includes("woody"),
     stem = wood ? "#8d5032" : "#488435";
+  // Keep the dominant genotype as the main silhouette while periodically
+  // expressing the other parent's visible leaf, flower and fruit features.
+  const heritage = g.parentTraits;
+  const alternate = <K extends "leaf"|"petal"|"fruit"|"pattern">(trait:K, index:number) => {
+    if(!heritage || index%3!==1)return undefined;
+    return heritage.find(p=>p[trait]!==f[trait]) ?? heritage[index%2];
+  };
+  let leafIndex=0, flowerIndex=0, fruitIndex=0;
   function leaf(p: T.Vector3, t: number, size = 1) {
+    const parent=alternate("leaf",leafIndex++);
+    const leafShape=parent?.leaf??f.leaf, pattern=parent?.pattern??f.pattern;
+    const leafColor=parent?.colors[0]??green;
     let dir = new V(Math.cos(t), 0.22 + r() * 0.5, Math.sin(t)).normalize(),
       s = size * v.leafSize * 0.235;
     let q = p.clone().addScaledVector(dir, s * 0.91),
       width =
         s *
         ({ needle: 0.15, oval: 0.55, heart: 0.61, pad: 0.69, lobed: 0.65 }[
-          f.leaf
+          leafShape
         ] || 0.5);
-    let c = new T.Color(green).multiplyScalar(0.67 + r() * 0.6).getStyle();
+    let c = new T.Color(leafColor).multiplyScalar(0.67 + r() * 0.6).getStyle();
     part("ball", c, q, width, s, width * 0.24, dir, true);
-    if (f.leaf === "heart" || f.leaf === "lobed")
+    if (leafShape === "heart" || leafShape === "lobed")
       for (let j of [-1, 1])
         part(
           "rock",
@@ -174,7 +185,7 @@ export function model(g: Plant["g"], blooming = true) {
           dir,
           true,
         );
-    if (f.pattern === "veins")
+    if (pattern === "veins")
       rod(
         p.clone().add(new V(0, width * 0.07, 0)),
         q
@@ -184,7 +195,7 @@ export function model(g: Plant["g"], blooming = true) {
         0.012,
         "#b6cf56",
       );
-    if (f.pattern === "dots")
+    if (pattern === "dots")
       for (let i = 0; i < 3; i++)
         part(
           "ball",
@@ -198,13 +209,16 @@ export function model(g: Plant["g"], blooming = true) {
   }
   function flower(p: T.Vector3) {
     if (!blooming) return;
+    const parent=alternate("petal",flowerIndex++);
+    const petal=parent?.petal==="none"&&f.petal!=="none"?f.petal:parent?.petal??f.petal;
+    const flowerColor=parent?.colors[1]??bloom;
     let s = v.flowerSize;
-    if (f.petal === "none") return;
-    if (f.petal === "spike") {
+    if (petal === "none") return;
+    if (petal === "spike") {
       for (let i = 0; i < 16; i++)
         part(
           "rock",
-          i % 3 ? bloom : "#c5a1ff",
+          i % 3 ? flowerColor : "#c5a1ff",
           p
             .clone()
             .add(
@@ -220,13 +234,13 @@ export function model(g: Plant["g"], blooming = true) {
         );
       return;
     }
-    if (f.petal === "bell") {
+    if (petal === "bell") {
       for (let j = 0; j < 7; j++) {
         let a = (2 * Math.PI * j) / 7;
         let d = new V(0.4 * Math.sin(a), -1, 0.4 * Math.cos(a) + 0.45);
         part(
           "ball",
-          bloom,
+          flowerColor,
           p.clone().addScaledVector(d, 0.15 * s),
           s * 0.078,
           0.205 * s,
@@ -242,7 +256,7 @@ export function model(g: Plant["g"], blooming = true) {
       );
       return;
     }
-    let ray = f.petal === "ray",
+    let ray = petal === "ray",
       n = ray ? 18 : 6;
     for (let i = 0; i < n; i++) {
       let t = (i * 6.283) / n,
@@ -253,7 +267,7 @@ export function model(g: Plant["g"], blooming = true) {
         );
       part(
         "ball",
-        new T.Color(bloom).multiplyScalar(i % 2 ? 1 : 0.83).getStyle(),
+        new T.Color(heritage&&i%3===0?heritage[(Math.floor(i/3))%2].colors[1]:flowerColor).multiplyScalar(i % 2 ? 1 : 0.83).getStyle(),
         p.clone().addScaledVector(d, s * (ray ? 0.295 : 0.14)),
         s * (ray ? 0.081 : 0.117),
         s * (ray ? 0.187 : 0.163),
@@ -294,14 +308,17 @@ export function model(g: Plant["g"], blooming = true) {
   }
   function fruit(p: T.Vector3) {
     if (!blooming) return;
-    if (f.fruit === "none") return;
+    const parent=alternate("fruit",fruitIndex++);
+    const fruitShape=parent?.fruit==="none"&&f.fruit!=="none"?f.fruit:parent?.fruit??f.fruit;
+    const fruitColor=parent?.colors[2]??ripe;
+    if (fruitShape === "none") return;
     let q = p.clone().add(new V(0, -0.19, 0.09));
     rod(p, q, 0.018, stem);
-    if (f.fruit === "cluster") {
+    if (fruitShape === "cluster") {
       for (let i = 0; i < 14; i++)
         part(
           "ball",
-          ripe,
+          fruitColor,
           q
             .clone()
             .add(
@@ -315,19 +332,19 @@ export function model(g: Plant["g"], blooming = true) {
         );
       return;
     }
-    let berry = f.fruit === "berry";
+    let berry = fruitShape === "berry";
     part(
       berry ? "rock" : "ball",
-      ripe,
+      fruitColor,
       q,
       0.145,
-      f.fruit === "pear" ? 0.21 : 0.156,
+      fruitShape === "pear" ? 0.21 : 0.156,
       0.143,
     );
     if (berry) {
       part(
         "rod",
-        ripe,
+        fruitColor,
         q.clone().add(new V(0, -0.062, 0)),
         0.11,
         0.17,
@@ -418,6 +435,9 @@ export function model(g: Plant["g"], blooming = true) {
   }
   if (g.effects.includes("woody"))
     rod(base, new V(0, h * 0.58, 0), 0.129, "#83452b");
+  else if (!wood && heritage?.some(p=>p.body==="tree"||p.body==="vine"))
+    rod(base,new V(0,h*0.27,0),w*1.38,"#8d5032");
+
   if (g.effects.includes("glow")) {
     let light = new T.PointLight(0xffb938, 2, 3);
     light.position.set(0.3, h, 0.55);

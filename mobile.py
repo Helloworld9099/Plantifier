@@ -23,4 +23,21 @@ with sync_playwright() as pw:
  assert 'Generation 2' in p.inner_text('#panel')
  p.reload();tap('tab:Lines');assert "2/480" in p.inner_text("#panel");tap("lookupLine")
  assert 'Generation 2' in p.inner_text('#panel')
- print('PASS hidden outcomes, journal, crossing, planting, next generation and reload')
+ assert p.locator('nav button').all_text_contents()==['Garden','Breed','Lines','Discover','Market']
+ tap('tab:Market')
+ assert p.locator('.land-preset').count()==4
+ assert 'Seed packets' not in p.inner_text('#panel')
+ slider=p.locator('#land-quantity')
+ slider.fill('17');assert p.locator('#land-amount').inner_text()=='17'
+ assert p.locator('#land-custom-buy').inner_text()=='Buy 17 plots'
+ slider.fill('2');assert p.locator('#land-amount').inner_text()=='2'
+ tap('land-preset:100');assert p.locator('#land-amount').inner_text()=='100'
+ assert p.locator('#plots button').count()==10
+ assert p.locator('#land-custom-buy').is_disabled()
+ tap('land-preset:1');assert p.locator('#land-amount').inner_text()=='1'
+ assert p.locator('#plots button').count()==10
+ tap('land:custom');assert p.locator('#plots button').count()==11
+ slider.fill('2');tap('land:custom');assert p.locator('#plots button').count()==13
+ p.reload();p.locator('#plots button').nth(12).wait_for()
+ assert p.locator('#plots button').count()==13
+ print('PASS camera, breeding, journal, simplified navigation, slider, land buys and persistence')

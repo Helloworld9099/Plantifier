@@ -4,6 +4,7 @@ import rows from "./species.json";
 type Locus = keyof typeof rules.dominance;
 type Stat = keyof typeof rules.bounds;
 type Pair = [string, string];
+export type ParentTraits = Record<Locus,string> & {colors:string[]};
 const loci = Object.keys(rules.dominance) as Locus[];
 const stats = Object.keys(rules.bounds) as Stat[];
 function map<K extends string, V>(keys: K[], f: (k: K) => V) {
@@ -34,7 +35,7 @@ function genome(
     id,
     seed,
     version: 1,
-    ...({} as {family?:number; speciesPair?:[string,string]}),
+    ...({} as {family?:number; speciesPair?:[string,string];parentTraits?:[ParentTraits,ParentTraits]}),
     crest: null as null | {rank:number;style:number;count:number;color:string},
     pairs,
     form: map(loci, (k) => express(k, pairs[k])),
@@ -150,14 +151,16 @@ export function cross(
   g.crest={rank,style,count:4+Math.round(values.branching),color:pick([a.g.colors[1],b.g.colors[1],colors[2]])}
   const family=pairing(a,b)
   g.family=family.key
-  g.crest.color=family.color
+  const snapshot=(p:Plant):ParentTraits=>({...p.g.form,colors:[...p.g.colors]});
+  g.parentTraits=[snapshot(a),snapshot(b)];
+  // The rare crest uses an actual parental pigment or blended child pigment.
+  // The family ID still controls the fictional form/collectible identity.
   g.crest.count=Math.min(12,g.crest.count+family.key%4)
   const catalogPair = speciesPair(a,b)
   if(catalogPair){
     g.speciesPair = catalogPair
     // Use a species-specific accent rather than collapsing to the 15 template pairings.
     const accent = taxonHash(JSON.stringify(catalogPair))
-    g.crest.color = speciesCultivar(catalogPair,generation).color
     g.crest.count = Math.min(12,4+Math.round(values.branching)+accent%4)
   }
   const name=catalogPair?speciesCultivar(catalogPair,generation).name:family.name+(generation>4?' G'+generation:'')
@@ -186,7 +189,7 @@ export function propagate(a: Plant, id: string, stable: boolean): Plant {
           g.values,
           g.effects,
           [],
-        ),crest:g.crest,...(g.family===undefined?{}:{family:g.family}),...(g.speciesPair?{speciesPair:g.speciesPair}:{})}
+        ),crest:g.crest,...(g.family===undefined?{}:{family:g.family}),...(g.speciesPair?{speciesPair:g.speciesPair}:{}),...(g.parentTraits?{parentTraits:structuredClone(g.parentTraits)}:{})}
       : g,
   };
 }

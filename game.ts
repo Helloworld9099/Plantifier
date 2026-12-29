@@ -421,6 +421,17 @@ export function observe(
   s.counts[2]++;
   return line ? "New seed · +10 discovery" : "Cataloged · +10 discovery";
 }
+/** Land is priced in five-plot bands to preserve the old five-plot price.
+ * Bounds protect local saves and the renderer from oversized purchases. */
+export const MAX_PLOTS = 1000;
+export function landCost(current: number, quantity: number) {
+  check(Number.isSafeInteger(current) && current >= 10 && current <= MAX_PLOTS &&
+    Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= MAX_PLOTS - current,
+    "Choose a valid number of plots");
+  let cost = 0;
+  for (let i = 0; i < quantity; i++) cost += 6 * Math.floor((current + i) / 5);
+  return cost;
+}
 export function act(
   s: Garden,
   key: string,
@@ -477,11 +488,15 @@ export function act(
       if (!s.unlocked.includes(i)) s.unlocked.push(i);
       store(s, spec(i, id(s)));
       break;
-    case "land":
-      check(s.plots.length < 100);
-      pay(s, s.plots.length * 6);
-      s.plots.push(...Array.from({ length: 5 }, plot));
+    case "land": {
+      // Old clients without an explicit quantity still buy five plots.
+      const quantity = arg === "" ? 5 : Number(arg);
+      check(arg === "" || /^[1-9]\d*$/.test(arg), "Choose a valid number of plots");
+      const cost = landCost(s.plots.length, quantity);
+      pay(s, cost);
+      s.plots.push(...Array.from({ length: quantity }, plot));
       break;
+    }
     case "tool":
       check(Object.hasOwn(tools, arg) && !s.gear.includes(arg));
       pay(s, tools[arg as keyof typeof tools]);
@@ -610,7 +625,7 @@ export function decode(raw: string): Garden {
       Number.isSafeInteger(s.seq) &&
       s.seq >= 0 &&
       s.plots.length >= 10 &&
-      s.plots.length <= 100 &&
+      s.plots.length <= MAX_PLOTS &&
       Number.isFinite(s.stamp) &&
       Number.isFinite(s.coins) &&
       s.coins >= 0 &&
@@ -636,6 +651,14 @@ export function decode(raw: string): Garden {
     );
     if(p.taxon!==undefined)check(typeof p.taxon==="string"&&validTaxon(p.taxon))
     if(p.g.speciesPair!==undefined)check(Array.isArray(p.g.speciesPair)&&p.g.speciesPair.length===2&&p.g.speciesPair.every(x=>typeof x==="string"&&validTaxon(x))&&p.g.speciesPair[0]<=p.g.speciesPair[1])
+    if(p.g.parentTraits!==undefined){
+      check(Array.isArray(p.g.parentTraits)&&p.g.parentTraits.length===2)
+      for(const parent of p.g.parentTraits){
+        check(parent&&Array.isArray(parent.colors)&&parent.colors.length===3&&parent.colors.every(c=>/^#[0-9a-f]{6}$/i.test(c)))
+        for(const locus of Object.keys(genes.dominance) as (keyof typeof genes.dominance)[])
+          check(genes.dominance[locus].includes(parent[locus]))
+      }
+    }
     if(p.g.crest){const c=p.g.crest;check(Number.isInteger(c.rank)&&c.rank>=1&&c.rank<=4&&Number.isInteger(c.style)&&c.style>=0&&c.style<4&&Number.isInteger(c.count)&&c.count>=4&&c.count<=12&&/^#[0-9a-f]{6}$/i.test(c.color))}
     for (let k of Object.keys(genes.bounds) as (keyof typeof genes.bounds)[]) {
       let [lo, hi] = genes.bounds[k];

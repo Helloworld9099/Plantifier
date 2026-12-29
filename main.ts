@@ -16,18 +16,13 @@ import {
   season,
   weather,
   stages,
-  tools,
-  decor,
-  habitats,
-  quests,
   conditions,
   unit,
-  event,
-  demand,
-  order,
   tick,
   decode,
   observe,
+  MAX_PLOTS,
+  landCost,
   type Garden,
   type Spec,
 } from "./game";
@@ -95,16 +90,14 @@ let token = "",
   photo: Awaited<ReturnType<typeof processPhoto>> | undefined,
   matches: Match[] = [],
   provider = "",
-  choice = -1;
+  choice = -1,
+  landQty = 1;
 const tabs = [
   "Garden",
   "Breed",
   "Lines",
   "Discover",
   "Market",
-  "Design",
-  "Goals",
-  "Friends",
 ];
 function toast(t: string) {
   el("toast").textContent = t;
@@ -130,7 +123,7 @@ function ping() {
 }
 function choose(i: number) {
   sel = i;
-  if (tab !== "Design") tab = "Garden";
+  tab = "Garden";
   inspect = "";
   render();
 }
@@ -200,6 +193,10 @@ function family(p: Spec) {
     "<p>" +
     esc(p.g.effects.join(" · ") || "No special effects") +
     "</p>" +
+    (p.g.parentTraits ? '<h2>Inherited features</h2><p>Fictional hybrid with visible traits and colors drawn from both parents.</p>'+p.g.parentTraits.map((t,i)=>{
+      const parent=p.parents[i]?s.plants[p.parents[i]!]:undefined;
+      return '<div class="inherited-parent"><b>'+esc(parent?.name||('Parent '+(i+1)))+'</b><p>'+esc([t.body,t.leaf+' leaves',t.petal==='none'?'no petals':t.petal+' flowers',t.fruit==='none'?'no fruit':t.fruit+' fruit'].join(' · '))+'</p>'+t.colors.map(c=>'<i style="background:'+esc(c)+'"></i>').join('')+'</div>'
+    }).join(''):'')+
     Object.entries(p.g.pairs)
       .map(([k, v]) => line(esc(k), "<b>" + esc(v.join(" / ")) + "</b>"))
       .join("") +
@@ -294,7 +291,13 @@ function garden() {
       .map((k) => line(esc(s.plants[k].name), btn("inspect:" + k, "View " + k)))
       .join("") +
     "<p>Tap a plot to tend it. Cross mature plants before harvesting single-use crops.</p>";
-  return grid(left, care, right);
+  // The market sells land only; harvested goods can still fund expansion.
+  const produce = s.batches.length ? '<hr><h2>Harvested produce</h2>'+
+    s.batches.map((batch,i)=>{
+      const plant=s.plants[batch.id], price=unit(s,plant,batch.q)*batch.n;
+      return line(esc(plant.name)+' × '+batch.n,btn('sell:'+i,'Sell · '+price.toLocaleString('en-US'),true))
+    }).join('') : '';
+  return grid(left, care, right) + produce;
 }
 function breedingPanel(){return row(btn("tab:Lines","Hybrid journal"))+breed()}
 function breed() {
@@ -368,131 +371,33 @@ function breed() {
   );
 }
 function market() {
-  let hot = demand(s);
-  return grid(
-    "<small>Rotating demand · +35%</small><h2>" +
-      templates[hot].name +
-      "</h2><p>Deliver two matching items for a 20 coin bonus. Demand follows the crop template.</p>" +
-      (s.batches
-        .map((x, i) => {
-          let p = s.plants[x.id],
-            price = unit(s, p, x.q);
-          return (
-            "<hr>" +
-            esc(p.name) +
-            " × " +
-            x.n +
-            "<p>Quality " +
-            x.q.toFixed(2) +
-            " · " +
-            price +
-            " each · " +
-            p.g.effects.length +
-            " rare effects</p>" +
-            row(
-              btn("sell:" + i, "Sell · " + price * x.n, true),
-              p.kind === hot && x.n >= 2 && !s.orders.includes(order(s))
-                ? btn("order:" + i, "Deliver 2")
-                : "",
-              x.n >= 3 && !s.orders.includes(-event(s) - 1)
-                ? btn("festival:" + i, "Festival · 3 for 50")
-                : "",
-            )
-          );
-        })
-        .join("") || "<p>Harvest a crop to fill the stall.</p>"),
-    "<small>Seed market</small><h2>Seed packets</h2>" +
-      templates
-        .slice(0, 9)
-        .map((p, i) =>
-          line(
-            p.name,
-            btn("buy:" + i, i ? "Buy · " + balance.seeds[i] : "Free"),
-          ),
-        )
-        .join("") +
-      "<details><summary>Sell spare seeds</summary>" +
-      s.seeds
-        .map((k) =>
-          line(
-            esc(s.plants[k].name),
-            btn(
-              "sellSeed:" + k,
-              "Sell · " + Math.floor(balance.seeds[s.plants[k].kind] * 0.4),
-            ),
-          ),
-        )
-        .join("") +
-      "</details>",
-    "<small>Equipment and habitats</small><h2>Expand</h2>" +
-      line("Five plots", btn("land", "Buy · " + s.plots.length * 6)) +
-      Object.entries(tools)
-        .map(([k, v]) =>
-          line(
-            k,
-            s.gear.includes(k) ? "Owned" : btn("tool:" + k, "Buy · " + v),
-          ),
-        )
-        .join("") +
-      "<p>Sprinklers refill water. The bot collects non-hybrids. The lab halves breeding recovery or better.</p>",
-  );
+  const remaining = MAX_PLOTS - s.plots.length;
+  if (!remaining) return '<h2>Land expansion</h2><p>Your garden has reached its '+MAX_PLOTS.toLocaleString('en-US')+'-plot limit.</p>';
+  landQty = Math.max(1, Math.min(remaining, landQty));
+  const cost = landCost(s.plots.length, landQty);
+  const presets = [1,5,10,100].map(n=>
+    '<button type="button" class="land-preset" data-key="land-preset:'+n+'" aria-pressed="'+(n===landQty)+'" '+(n>remaining?'disabled':'')+'>'+n+'</button>'
+  ).join('');
+  return '<section class="land-market"><h2>Buy more land</h2><p>'+s.plots.length.toLocaleString('en-US')+' plots owned</p>'+
+    '<div class="land-custom"><div class="land-custom-heading"><label for="land-quantity">Custom amount</label><output id="land-amount" for="land-quantity">'+landQty.toLocaleString('en-US')+'</output></div>'+
+    '<input type="range" id="land-quantity" min="1" max="'+remaining+'" step="1" value="'+landQty+'" aria-describedby="land-cost">'+
+    '<div class="land-range"><span>1 plot</span><span>'+remaining.toLocaleString('en-US')+' plots</span></div>'+
+    '<div class="land-presets" aria-label="Quick quantities">'+presets+'</div>'+
+    '<div class="land-summary"><span id="land-cost" aria-live="polite">'+cost.toLocaleString('en-US')+' coins</span>'+
+    '<button class="primary" id="land-custom-buy" type="button" data-key="land:custom" '+(cost>s.coins?'disabled':'')+'>Buy '+landQty.toLocaleString('en-US')+' '+(landQty===1?'plot':'plots')+'</button></div></div></section>';
 }
-function design() {
-  let x = s.plots[sel];
-  return grid(
-    "<small>Plot " +
-      (sel + 1) +
-      "</small><h2>" +
-      esc(x.decor || "Decorate") +
-      "</h2>" +
-      Object.entries(decor)
-        .map(([k, v]) => line(k, btn("decorate:" + k, "Place · " + v)))
-        .join(""),
-    "<h2>Habitats</h2>" +
-      drop(
-        "habitat",
-        "Unlocked habitats",
-        names(habitats.filter((h) => h === "Garden" || s.gear.includes(h))),
-        x.habitat,
-      ) +
-      "<p>Orchards favor trees, forests give shade, ponds help water lilies, exotic beds favor hybrids and greenhouses control climate.</p><p>Bee boxes and butterfly bushes help adjacent plants.</p>",
-    "<h2>Garden palette</h2>" +
-      row(
-        ...["Meadow", "Peach", "Twilight"].map((k) =>
-          btn("paint:" + k, k, k === s.paint),
-        ),
-      ),
-  );
-}
-function goals() {
-  return grid(
-    ...quests.map(
-      ([k, t, n, r], i) =>
-        "<small>" +
-        k +
-        "</small><h2>" +
-        t +
-        '</h2><progress max="' +
-        n +
-        '" value="' +
-        s.counts[i] +
-        '"></progress><p>' +
-        s.counts[i] +
-        " / " +
-        n +
-        " · " +
-        r +
-        "</p>" +
-        (s.claimed.includes(i)
-          ? "Achieved"
-          : s.counts[i] >= Number(n)
-            ? btn("quest:" + i, "Claim reward", true)
-            : ""),
-    ),
-    "<h2>" +
-      season(s.time) +
-      " festival</h2><p>Deliver three items from one harvest batch at the market for 50 coins once per season.</p><p>Each path advances your garden from backyard to nursery, estate and fantasy ecosystem.</p>",
-  );
+function updateLandSlider() {
+  const slider=el("land-quantity") as HTMLInputElement;
+  if(!slider)return;
+  landQty=Number(slider.value);
+  const cost=landCost(s.plots.length,landQty);
+  el("land-amount").textContent=landQty.toLocaleString('en-US');
+  el("land-cost").textContent=cost.toLocaleString('en-US')+' coins';
+  const purchase=el("land-custom-buy") as HTMLButtonElement;
+  purchase.textContent='Buy '+landQty.toLocaleString('en-US')+' '+(landQty===1?'plot':'plots');
+  purchase.disabled=cost>s.coins;
+  document.querySelectorAll<HTMLButtonElement>(".land-preset").forEach(button=>
+    button.setAttribute("aria-pressed", String(Number(button.dataset.key?.split(":")[1])===landQty)));
 }
 function settings() {
   return grid(
@@ -666,72 +571,6 @@ function discover() {
         .join(""),
   );
 }
-function friends() {if(nativeAndroid)return "<h2>Friends</h2><p>Android test gardens are local. Multiplayer requires the shared server.</p>";
-  if (!net)
-    return grid(
-      "<h2>Online garden</h2><p>Start a separate server garden with a private access code. Cloud progress stays on this server. Local saves and debug seeds cannot enter trades.</p>" +
-        btn("create", "Create account", true),
-      '<h2>Resume</h2><label>Access code<input type="password" id="token"></label>' +
-        btn("login", "Sign in") +
-        "<p>Requires the included server.</p>",
-    );
-  let me = net.users.find((u: any) => u.id === net.id);
-  return grid(
-    "<h2>" +
-      esc(net.name) +
-      "</h2>" +
-      row(
-        btn("share", me?.share ? "Hide showcase" : "Showcase garden"),
-        btn("refresh", "Refresh"),
-        btn("local", "Local garden"),
-      ) +
-      '<details><summary>Private access code</summary><p>Keep this secret to resume on another device.</p><input readonly value="' +
-      esc(token) +
-      '"></details>',
-    "<h2>Seed exchange</h2>" +
-      drop(
-        "give",
-        "Offer a basic seed",
-        s.seeds
-          .filter(
-            (k) => s.plants[k].origin === "starter" && s.plants[k].kind < 6,
-          )
-          .map((k) => [k, s.plants[k].name + " " + k]),
-        me?.offer,
-      ) +
-      drop(
-        "want",
-        "Request",
-        templates.slice(0, 6).map((p, i) => [i, p.name]),
-        me?.want,
-      ) +
-      row(
-        btn("list", "List trade"),
-        me?.offer ? btn("cancel", "Cancel listing") : "",
-      ) +
-      "<p>Listed packets are reserved. Account names are generated from an approved list.</p>",
-    "<h2>Neighbors</h2>" +
-      net.users
-        .filter((u: any) => u.id !== net.id)
-        .map(
-          (u: any) =>
-            esc(u.name) +
-            row(
-              u.share ? btn("visit:" + u.id, "Visit") : "",
-              u.offer
-                ? btn(
-                    "trade:" + u.id,
-                    "Get " +
-                      templates[u.kind].name +
-                      " for " +
-                      templates[u.want].name,
-                  )
-                : "",
-            ),
-        )
-        .join(""),
-  );
-}
 function render(anim = -1) {
   header();
   el("scan-launcher").setAttribute("aria-pressed", String(tab==="Discover"));
@@ -771,9 +610,6 @@ function render(anim = -1) {
             Breed: breedingPanel, Lines:library,
             Discover: discover,
             Market: market,
-            Design: design,
-            Goals: goals,
-            Friends: friends,
             Settings: settings,
           } as Record<string, () => string>
         )[tab]();
@@ -782,7 +618,7 @@ function render(anim = -1) {
   draw(
     s,
     sel,
-    Math.min(s.plots.length, compact ? 5 : 10),
+    Math.min(s.plots.length, Math.max(compact ? 5 : 10, Math.ceil(Math.sqrt(s.plots.length) * (compact ? 0.85 : 1.15)))),
     anim,
     tab === "Details" || tab === "Breed" ? inspect : "",
   );
@@ -834,10 +670,10 @@ async function online(op: string, params: any = {}) {
   s = net.visit || net.garden;
   sel = Math.min(sel, s.plots.length - 1);
   if (op !== "act") {
-    tab = "Friends";
+    tab = "Garden";
     inspect = "";
   }
-  if (op === "create") toast("Save your private access code under Friends.");
+
   return net.child;
 }
 function rare(k: string) {
@@ -871,9 +707,26 @@ async function run(key: string) {
       if (!net && el("camera")) field("camera").click();
       return;
     case "tab":
+      if (!tabs.includes(arg) && arg !== "Settings") return;
       tab = arg;
       inspect = "";
       break;
+    case "land-preset": {
+      const slider=el("land-quantity") as HTMLInputElement;
+      if(!slider)return;
+      slider.value=arg;
+      updateLandSlider();
+      return;
+    }
+    case "land": {
+      const quantity = arg === "custom" ? landQty : Number(arg);
+      const cost=landCost(s.plots.length,quantity);
+      if(cost>s.coins)throw Error("Not enough coins");
+      if(net)await online("act",{args:["land",sel,String(quantity),0]});
+      else act(s,"land",sel,String(quantity));
+      toast("Purchased "+quantity.toLocaleString('en-US')+" "+(quantity===1?"plot":"plots"));
+      break;
+    }
     case "back":
       tab = "Garden";
       break;
@@ -1100,7 +953,7 @@ async function run(key: string) {
         toast("New seed · " + s.plants[child].name);
         seed++;
         force = "";
-      } else if (k === "harvest") toast("Harvest collected · sell at Market");
+      } else if (k === "harvest") toast("Harvest collected · sell from Garden");
       else if (k === "buy" || k === "line" || k==="reseed")
         toast("Seed added to your seed box");
       if (["plant", "harvest", "decorate"].includes(k)) anim = sel;
@@ -1140,6 +993,9 @@ el("layout").onclick = () => {
   compact = !compact;
   render();
 };
+document.addEventListener("input", (e) => {
+  if((e.target as HTMLElement).id==="land-quantity")updateLandSlider();
+});
 document.addEventListener("change", async (e) => {
   let node = e.target as HTMLInputElement,
     v = node.value;

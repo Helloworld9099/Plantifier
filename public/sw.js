@@ -1,4 +1,4 @@
-const id = "pollen-v2.2";
+const id = "pollen-v2.8-land";
 self.addEventListener("install", (e) =>
   e.waitUntil(
     caches
@@ -14,7 +14,9 @@ self.addEventListener("install", (e) =>
       .then(() => self.skipWaiting()),
   ),
 );
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (e) => e.waitUntil(
+  caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("pollen-") && k !== id).map(k => caches.delete(k)))).then(() => self.clients.claim()),
+));
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (

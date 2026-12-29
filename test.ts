@@ -281,3 +281,63 @@ test('every bundled name gets a stable valid template without precomputing pairs
   assert.ok(Number.isInteger(type)&&type>=0&&type<templates.length,name)
  }
 })
+
+import {MAX_PLOTS,landCost} from "./game"
+test("land purchase presets, custom amounts, and old five-plot price are supported",()=>{
+  const s=fresh(0);s.coins=1e9;
+  assert.equal(landCost(10,5),60);
+  assert.equal(landCost(10,1),12);
+  for(const qty of [1,5,10,100,37]){
+    const prior=s.plots.length,coins=s.coins,price=landCost(prior,qty);
+    act(s,"land",0,String(qty));
+    assert.equal(s.plots.length,prior+qty);
+    assert.equal(s.coins,coins-price);
+    assert.ok(s.plots.slice(prior).every(p=>!p.id&&p.water===100));
+  }
+  assert.equal(decode(JSON.stringify(s)).plots.length,163);
+})
+test("land purchase validates bounds and funds atomically; bulk pricing cannot be exploited",()=>{
+  const s=fresh(0);
+  const old=JSON.stringify(s);
+  for(const invalid of ["0","-1","3.5","1e2","NaN","1001","Infinity"])
+    assert.throws(()=>act(s,"land",0,invalid));
+  assert.throws(()=>act(s,"land",0,"100"));
+  assert.equal(JSON.stringify(s),old);
+  assert.equal(landCost(10,100),Array.from({length:100},(_,i)=>landCost(10+i,1)).reduce((a,b)=>a+b,0));
+  s.coins=1e9;act(s,"land",0,String(MAX_PLOTS-s.plots.length));
+  const atLimit=JSON.stringify(s);
+  assert.throws(()=>act(s,"land",0,"1"));assert.equal(JSON.stringify(s),atLimit);
+  assert.equal(decode(atLimit).plots.length,MAX_PLOTS);
+})
+
+test("hybrids retain both parent phenotypes, palettes and blended inherited dimensions",()=>{
+ const a=templates[0], b=templates[5], child=cross(a,b,'heritage',7)
+ assert.deepEqual(child.g.parentTraits?.map(p=>p.body),[a.g.form.body,b.g.form.body])
+ assert.deepEqual(child.g.parentTraits?.map(p=>p.colors),[a.g.colors,b.g.colors])
+ assert.notEqual(child.g.parentTraits![0].colors,a.g.colors)
+ assert.ok([a.g.colors[1],b.g.colors[1],child.g.colors[2]].includes(child.g.crest!.color))
+ assert.deepEqual(propagate(child,'stable-heritage',true).g.parentTraits,child.g.parentTraits)
+ assert.ok(model(child.g).children.length)
+})
+
+test("full APK catalog maps all 350,364 names to distinct exact G1 keys",async(t)=>{
+ const {readFile}=await import("node:fs/promises")
+ const {validTaxon}=await import("./game")
+ const {speciesPair}=await import("./families")
+ let primary:string
+ try {primary=await readFile(new URL("./world/plants.tsv",import.meta.url),"utf8")}
+ catch {t.skip("Full image-index catalog supplied by the Android or worldwide package");return}
+ const manual=await readFile(new URL("./world/manual.tsv",import.meta.url),"utf8")
+ const rows=[...primary.trimEnd().split("\n"),...manual.trimEnd().split("\n")]
+ assert.equal(rows.length,WORLD_CATALOG_TAXA)
+ const ref={...templates[0],id:"reference",taxon:"Plantifier reference species"}
+ const pairs=new Set<string>()
+ for(const row of rows){
+  const [name,family=""]=row.split("\t")
+  assert.ok(validTaxon(name),name)
+  const kind=catalogTemplate(name,family),p={...templates[kind],id:"catalog",taxon:name}
+  const key=JSON.stringify(speciesPair(ref,p))
+  assert.ok(!pairs.has(key),name);pairs.add(key)
+ }
+ assert.equal(pairs.size,WORLD_CATALOG_TAXA)
+})

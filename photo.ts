@@ -1,5 +1,5 @@
 import { templates } from "./genetics";
-import { canonicalTaxon, taxonHash } from "./families";
+
 export type Match = {
   species: string;
   common?: string;
@@ -76,15 +76,26 @@ export function template(name: string, family: string) {
         Dryopteridaceae: 13,
         Polypodiaceae: 13,
         Campanulaceae: 14,
+        Poaceae: 13, Cyperaceae: 13, Juncaceae: 13,
+        Fabaceae: 14, Rubiaceae: 11, Euphorbiaceae: 11,
+        Melastomataceae: 11, Apocynaceae: 11, Acanthaceae: 14,
+        Piperaceae: 12, Bromeliaceae: 14, Caryophyllaceae: 6,
+        Primulaceae: 14, Gesneriaceae: 14, Asparagaceae: 14,
+        Solanaceae: 11, Annonaceae: 9, Rutaceae: 9,
+        Amaranthaceae: 14, Orobanchaceae: 14, Phyllanthaceae: 11,
+        Proteaceae: 11, Gentianaceae: 14, Scrophulariaceae: 14,
       } as Record<string, number>
     )[family] ?? -1
   );
 }
 /** Every catalog species receives a breedable game template. Unclassified
- * taxa use a stable procedural fallback, not an asserted botanical trait. */
+ * taxa use a neutral editable fallback, not an asserted botanical trait. */
 export function catalogTemplate(name: string, family: string) {
   const known = template(name, family);
-  return known >= 0 ? known : taxonHash(canonicalTaxon(name)) % templates.length;
+  // Unknown habits use a neutral flowering herb, not an arbitrary cactus,
+  // tree or fruiting form chosen from a name hash. The player can correct
+  // the template, while the photo supplies observed colors and proportions.
+  return known >= 0 ? known : 14;
 }
 export async function processPhoto(file: File) {
   let img = await createImageBitmap(file),
